@@ -6,11 +6,12 @@ source.dir = .
 source.include_exts = py,html,css,js,db
 source.exclude_dirs = bin,venv,.venv,.github
 version = 1.0.0
-requirements = python3,kivy
+requirements = python3,kivy==2.3.1
+p4a.branch = v2024.01.21
 orientation = portrait
 fullscreen = 0
 android.api = 33
-android.build_tools_version = 35.0.0
+android.build_tools_version = 33.0.1
 android.minapi = 21
 android.ndk_api = 21
 android.archs = arm64-v8a,armeabi-v7a

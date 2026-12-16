@@ -49,11 +49,11 @@ jobs:
       - name: Build APK with Buildozer
         run: |
           sdk_dir="${ANDROID_SDK_ROOT}"
-          ndk_dir="$sdk_dir/ndk/25.2.5"
+          ndk_dir="$sdk_dir/ndk/25.1.8937393"
           sed -i "/android.accept_sdk_license = True/a android.sdk_path = ${sdk_dir}\\nandroid.ndk_path = ${ndk_dir}" buildozer.spec
           sudo mkdir -p "$sdk_dir/tools/bin"
           sudo ln -sfn "$sdk_dir/cmdline-tools/latest/bin/sdkmanager" "$sdk_dir/tools/bin/sdkmanager"
-          "$sdk_dir/cmdline-tools/latest/bin/sdkmanager" "platforms;android-33" "build-tools;33.0.1" "platform-tools" "ndk;25.2.5" >/dev/null
+          "$sdk_dir/cmdline-tools/latest/bin/sdkmanager" "platforms;android-33" "build-tools;33.0.1" "platform-tools" "ndk;25.1.8937393" >/dev/null
           yes | "$sdk_dir/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           buildozer -v android debug
 

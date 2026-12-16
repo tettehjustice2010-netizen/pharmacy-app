@@ -56,8 +56,8 @@ jobs:
           sed -i "/android.accept_sdk_license = True/a android.sdk_path = ${sdk_dir}\\nandroid.ndk_path = ${ndk_dir}" buildozer.spec
           sudo mkdir -p "$sdk_dir/tools/bin"
           sudo ln -sfn "$sdk_dir/cmdline-tools/latest/bin/sdkmanager" "$sdk_dir/tools/bin/sdkmanager"
-          sdkmanager "platforms;android-33" "build-tools;33.0.1" "platform-tools" >/dev/null
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          "$sdk_dir/cmdline-tools/latest/bin/sdkmanager" "platforms;android-33" "build-tools;33.0.1" "platform-tools" >/dev/null
+          yes | "$sdk_dir/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           buildozer -v android debug
 
       - name: Upload APK artifact

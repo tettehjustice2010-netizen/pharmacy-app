@@ -47,7 +47,15 @@ jobs:
           python -m pip install buildozer
 
       - name: Build APK with Buildozer
-        run: buildozer -v android debug
+        run: |
+          sdk_dir="${ANDROID_SDK_ROOT}"
+          ndk_dir="${ANDROID_NDK_HOME:-}"
+          if [ -z "$ndk_dir" ]; then
+            ndk_dir="$(find "$sdk_dir/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          fi
+          sed -i "/android.accept_sdk_license = True/a android.sdk_path = ${sdk_dir}\\nandroid.ndk_path = ${ndk_dir}" buildozer.spec
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          buildozer -v android debug
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

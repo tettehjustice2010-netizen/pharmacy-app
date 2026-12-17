@@ -57,11 +57,25 @@ jobs:
           yes | "$sdk_dir/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           buildozer -v android debug
 
-      - name: Free build intermediates for emulator
-        run: |
-          du -sh .buildozer "$HOME/.buildozer" 2>/dev/null || true
-          rm -rf .buildozer/android/platform/build-* .buildozer/android/app
-          df -h .
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pharmacy-apk
+          path: bin/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: pharmacy-apk
+          path: bin
 
       - name: Launch APK in Android emulator
         run: |
@@ -79,7 +93,8 @@ jobs:
             --path "$ANDROID_AVD_HOME/pharmacy-test.avd"
           avdmanager list avd
           emulator -avd pharmacy-test -no-window -no-audio -no-boot-anim \
-            -no-snapshot -gpu swiftshader_indirect > /tmp/pharmacy-emulator.log 2>&1 &
+            -no-snapshot -no-metrics -partition-size 2048 \
+            -gpu swiftshader_indirect > /tmp/pharmacy-emulator.log 2>&1 &
           emulator_pid=$!
           if ! timeout 300 adb wait-for-device; then
             cat /tmp/pharmacy-emulator.log
@@ -103,11 +118,3 @@ jobs:
             adb logcat -d -t 2000
             exit 1
           fi
-
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: pharmacy-apk
-          path: bin/*.apk
-          if-no-files-found: error
-          retention-days: 7

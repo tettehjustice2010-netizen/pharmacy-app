@@ -57,6 +57,23 @@ jobs:
           yes | "$sdk_dir/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           buildozer -v android debug
 
+      - name: Launch APK in Android emulator
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            apk_path="$(find bin -name '*.apk' -print -quit)"
+            adb install "$apk_path"
+            adb shell monkey -p org.example.pharmacy 1
+            sleep 20
+            if ! adb shell pidof org.example.pharmacy >/dev/null; then
+              adb logcat -d -t 2000
+              exit 1
+            fi
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:

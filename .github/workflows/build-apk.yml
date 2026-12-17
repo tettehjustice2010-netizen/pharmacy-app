@@ -97,6 +97,9 @@ jobs:
           else
             printf '\ndisk.dataPartition.size=1536M\n' >> "$avd_config"
           fi
+          rm -f "$ANDROID_AVD_HOME/pharmacy-test.avd/userdata.img" \
+            "$ANDROID_AVD_HOME/pharmacy-test.avd/userdata-qemu.img"
+          grep '^disk.dataPartition.size=' "$avd_config"
           avdmanager list avd
           emulator -avd pharmacy-test -no-window -no-audio -no-boot-anim \
             -no-snapshot -no-metrics -partition-size 2048 \

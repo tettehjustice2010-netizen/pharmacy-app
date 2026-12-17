@@ -12,9 +12,6 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 from kivy.uix.button import Button
 
-from pharmacy import PharmacyStore
-
-
 COLORS = {
     "navy": (0.07, 0.14, 0.22, 1),
     "teal": (0.08, 0.61, 0.58, 1),
@@ -35,6 +32,8 @@ class PharmacyApp(App):
         self.title = "Pharmacy Manager"
         self.store = None
         try:
+            from pharmacy import PharmacyStore
+
             self.store = PharmacyStore(self.user_data_dir + "/pharmacy.db")
             return self.build_main_screen()
         except Exception:

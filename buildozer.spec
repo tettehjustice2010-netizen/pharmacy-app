@@ -6,7 +6,7 @@ source.dir = .
 source.include_exts = py,html,css,js,db
 source.exclude_dirs = bin,venv,.venv,.github
 version = 1.0.0
-requirements = python3,kivy==2.3.1
+requirements = python3,kivy==2.3.1,sqlite3
 p4a.branch = v2024.01.21
 orientation = portrait
 fullscreen = 0

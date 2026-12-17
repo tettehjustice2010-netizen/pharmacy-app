@@ -91,6 +91,12 @@ jobs:
             --device pixel_2 \
             --force \
             --path "$ANDROID_AVD_HOME/pharmacy-test.avd"
+          avd_config="$ANDROID_AVD_HOME/pharmacy-test.avd/config.ini"
+          if grep -q '^disk.dataPartition.size=' "$avd_config"; then
+            sed -i 's/^disk.dataPartition.size=.*/disk.dataPartition.size=1536M/' "$avd_config"
+          else
+            printf '\ndisk.dataPartition.size=1536M\n' >> "$avd_config"
+          fi
           avdmanager list avd
           emulator -avd pharmacy-test -no-window -no-audio -no-boot-anim \
             -no-snapshot -no-metrics -partition-size 2048 \

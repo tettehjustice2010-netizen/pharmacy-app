@@ -57,6 +57,12 @@ jobs:
           yes | "$sdk_dir/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           buildozer -v android debug
 
+      - name: Free build intermediates for emulator
+        run: |
+          du -sh .buildozer "$HOME/.buildozer" 2>/dev/null || true
+          rm -rf .buildozer/android/platform/build-* .buildozer/android/app
+          df -h .
+
       - name: Launch APK in Android emulator
         run: |
           sdk_dir="${ANDROID_SDK_ROOT}"

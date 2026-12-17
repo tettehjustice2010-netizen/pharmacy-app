@@ -75,10 +75,21 @@ jobs:
             --device pixel_2 \
             --force
           emulator -avd pharmacy-test -no-window -no-audio -no-boot-anim \
-            -no-snapshot -gpu swiftshader_indirect &
-          adb wait-for-device
+            -no-snapshot -gpu swiftshader_indirect > /tmp/pharmacy-emulator.log 2>&1 &
+          emulator_pid=$!
+          if ! timeout 300 adb wait-for-device; then
+            cat /tmp/pharmacy-emulator.log
+            exit 1
+          fi
+          boot_wait=0
           until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null || [ "$boot_wait" -ge 300 ]; then
+              cat /tmp/pharmacy-emulator.log
+              adb logcat -d -t 2000 || true
+              exit 1
+            fi
             sleep 5
+            boot_wait=$((boot_wait + 5))
           done
           apk_path="$(find bin -name '*.apk' -print -quit)"
           adb install "$apk_path"

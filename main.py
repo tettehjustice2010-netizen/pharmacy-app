@@ -1,4 +1,5 @@
 from datetime import date
+import traceback
 
 from kivy.app import App
 from kivy.clock import Clock
@@ -31,10 +32,17 @@ class Card(BoxLayout):
 
 class PharmacyApp(App):
     def build(self):
-        self.store = PharmacyStore(self.user_data_dir + "/pharmacy.db")
         self.title = "Pharmacy Manager"
+        self.store = None
+        try:
+            self.store = PharmacyStore(self.user_data_dir + "/pharmacy.db")
+            return self.build_main_screen()
+        except Exception:
+            return self.error_screen(traceback.format_exc())
 
+    def build_main_screen(self):
         root = BoxLayout(orientation="vertical")
+        self.root_layout = root
 
         header = BoxLayout(
             size_hint_y=None,
@@ -87,8 +95,45 @@ class PharmacyApp(App):
         scroll.add_widget(self.list_layout)
         root.add_widget(scroll)
 
-        Clock.schedule_once(lambda dt: self.refresh())
+        Clock.schedule_once(self.safe_refresh)
         return root
+
+    def safe_refresh(self, *args):
+        try:
+            self.refresh()
+        except Exception:
+            self.root_layout.clear_widgets()
+            self.root_layout.add_widget(
+                self.error_screen(traceback.format_exc())
+            )
+
+    def error_screen(self, details):
+        try:
+            with open(self.user_data_dir + "/startup-error.txt", "w", encoding="utf-8") as log:
+                log.write(details)
+        except OSError:
+            pass
+
+        screen = BoxLayout(
+            orientation="vertical",
+            padding=dp(16),
+            spacing=dp(10),
+        )
+        screen.add_widget(
+            Label(
+                text="Pharmacy Manager could not start. Please share this error:",
+                size_hint_y=None,
+                height=dp(60),
+            )
+        )
+        screen.add_widget(
+            TextInput(
+                text=details,
+                readonly=True,
+                multiline=True,
+            )
+        )
+        return screen
 
     def make_summary_card(self, title, value, color):
         card = BoxLayout(
@@ -263,7 +308,8 @@ class PharmacyApp(App):
         popup.open()
 
     def on_stop(self):
-        self.store.close()
+        if self.store is not None:
+            self.store.close()
 
 
 if __name__ == "__main__":

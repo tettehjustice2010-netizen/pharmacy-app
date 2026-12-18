@@ -3,9 +3,12 @@ title = Pharmacy Manager
 package.name = pharmacy
 package.domain = org.example
 source.dir = .
-source.include_exts = py,html,css,js,db
+source.include_exts = py,png,kv,db
 source.exclude_dirs = bin,venv,.venv,.github
-version = 1.0.0
+version = 1.1.0
+icon.filename = %(source.dir)s/icon.png
+presplash.filename = %(source.dir)s/presplash.png
+android.presplash_color = #0E6B5C
 requirements = python3,kivy==2.3.1,sqlite3,filetype
 p4a.branch = v2024.01.21
 orientation = portrait

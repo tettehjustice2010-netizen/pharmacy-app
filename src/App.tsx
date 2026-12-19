@@ -1,23 +1,56 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BarChart3,
+  ClipboardList,
+  Download,
+  FileSpreadsheet,
+  History,
+  LayoutDashboard,
+  Lock,
+  LockOpen,
+  Package,
+  Plus,
+  Printer,
+  Receipt as ReceiptIcon,
+  Settings,
+  ShoppingCart,
+  Upload,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import {
+  CashAndExpensesView,
+  CreditLedgerView,
+  ReorderPoView,
+  TrendChartsPanel,
+} from './components/OperationsViews';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAWidgets';
+import { PrintableViews, type PrintTarget } from './components/PrintableViews';
+import {
+  AdjustStockSheet,
+  CheckoutSheet,
   ConfirmDeleteSheet,
   MedicineDetailSheet,
   MedicineFormSheet,
+  PinLockSheet,
+  ReceiptSheet,
   RestockSheet,
-  SalePickerSheet,
-  SellSheet,
+  type CartItem,
 } from './components/Sheets';
 import {
   Card,
+  DangerButton,
   Divider,
   Field,
   Labeled,
+  LogTypePill,
   PrimaryButton,
   SecondaryButton,
   StatusPill,
 } from './components/ui';
 import {
   APP_VERSION,
+  PAYMENT_METHODS,
   PharmacyStore,
   daysUntil,
   formatDate,
@@ -25,29 +58,44 @@ import {
   formatSaleStamp,
   greeting,
   todayIso,
+  triggerDownload,
   type InventoryFilter,
   type Medicine,
   type MedicineStatus,
-  type Sale,
+  type PaymentMethod,
+  type PersistedState,
+  type Receipt,
+  type ReportPeriod,
+  type StockLogType,
 } from './lib/pharmacyStore';
 
 type Tab = 'home' | 'stock' | 'sales' | 'settings';
+type StockSubView = 'medicines' | 'reorder' | 'log';
+type SalesSubView = 'receipts' | 'reports' | 'credit' | 'cash';
 
 type ActiveModal =
   | { type: 'none' }
   | { type: 'detail'; id: number }
   | { type: 'form'; id: number | null }
   | { type: 'restock'; id: number }
+  | { type: 'adjust'; id: number }
   | { type: 'delete'; id: number }
-  | { type: 'salePicker' }
-  | { type: 'sell'; id: number };
+  | { type: 'checkout' }
+  | { type: 'receipt'; id: number };
 
-const NAV_ITEMS: Array<{ target: Tab; label: string }> = [
-  { target: 'home', label: 'Overview' },
-  { target: 'stock', label: 'Inventory' },
-  { target: 'sales', label: 'Sales' },
-  { target: 'settings', label: 'Settings' },
+const NAV_ITEMS: Array<{ target: Tab; label: string; Icon: typeof LayoutDashboard }> = [
+  { target: 'home', label: 'Overview', Icon: LayoutDashboard },
+  { target: 'stock', label: 'Inventory', Icon: Package },
+  { target: 'sales', label: 'Sales', Icon: ReceiptIcon },
+  { target: 'settings', label: 'Settings', Icon: Settings },
 ];
+
+const PERIOD_LABELS: Record<ReportPeriod, string> = {
+  today: 'Today',
+  week: 'This week',
+  month: 'This month',
+  all: 'All time',
+};
 
 export default function App() {
   const storeRef = useRef<PharmacyStore | null>(null);
@@ -58,15 +106,45 @@ export default function App() {
 
   const [revision, setRevision] = useState(0);
   const [tab, setTab] = useState<Tab>('home');
+  const [stockView, setStockView] = useState<StockSubView>('medicines');
+  const [salesView, setSalesView] = useState<SalesSubView>('receipts');
   const [inventoryFilter, setInventoryFilter] = useState<InventoryFilter>('all');
+  const [logFilter, setLogFilter] = useState<StockLogType | 'all'>('all');
   const [searchText, setSearchText] = useState('');
+  const [receiptQuery, setReceiptQuery] = useState('');
+  const [paymentFilter, setPaymentFilter] = useState<PaymentMethod | 'all' | 'refunded'>('all');
+  const [reportPeriod, setReportPeriod] = useState<ReportPeriod>('month');
+  const [cart, setCart] = useState<CartItem[]>([]);
   const [modal, setModal] = useState<ActiveModal>({ type: 'none' });
   const [toast, setToast] = useState<string | null>(null);
+  const [printTarget, setPrintTarget] = useState<PrintTarget>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Local PIN session unlock state
+  const [pinUnlocked, setPinUnlocked] = useState(false);
+  const [pinPrompt, setPinPrompt] = useState<{
+    title: string;
+    subtitle: string;
+    onSuccess: () => void;
+  } | null>(null);
+  const [newPin, setNewPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [pinMessage, setPinMessage] = useState<{ tone: 'ok' | 'danger'; text: string } | null>(null);
+
+  // Pending backup restore preview
+  const [pendingRestore, setPendingRestore] = useState<{
+    state: PersistedState;
+    exportedAt: string;
+    counts: { medicines: number; receipts: number; logs: number };
+  } | null>(null);
+  const [backupError, setBackupError] = useState('');
 
   // Settings form state
   const [settingsName, setSettingsName] = useState(() => store.setting('pharmacy_name'));
   const [settingsCurrency, setSettingsCurrency] = useState(() => store.setting('currency'));
+  const [settingsPhone, setSettingsPhone] = useState(() => store.setting('phone'));
+  const [settingsAddress, setSettingsAddress] = useState(() => store.setting('address'));
   const [settingsLowStock, setSettingsLowStock] = useState(() =>
     String(store.intSetting('low_stock'))
   );
@@ -95,8 +173,27 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => {
       setToast(null);
       toastTimerRef.current = null;
-    }, 2600);
+    }, 2800);
   }, []);
+
+  const guardProtected = useCallback(
+    (action: () => void, label = 'this action') => {
+      if (!store.hasPin() || pinUnlocked) {
+        action();
+        return;
+      }
+      setPinPrompt({
+        title: 'PIN required',
+        subtitle: `Enter your local PIN to access ${label}.`,
+        onSuccess: () => {
+          setPinUnlocked(true);
+          setPinPrompt(null);
+          action();
+        },
+      });
+    },
+    [store, pinUnlocked]
+  );
 
   const currency = store.setting('currency');
   const money = useCallback(
@@ -108,30 +205,97 @@ export default function App() {
     [currency]
   );
 
-  // Recompute derived views whenever store data or filters change.
   const summary = useMemo(() => store.summary(), [store, revision]);
   const alerts = useMemo(() => store.alerts(), [store, revision]);
-  const recentSales = useMemo(() => store.sales(4), [store, revision]);
-  const allSales = useMemo(() => store.sales(200), [store, revision]);
+  const allReceipts = useMemo(() => store.receipts(300), [store, revision]);
+  const recentReceipts = useMemo(() => allReceipts.slice(0, 5), [allReceipts]);
   const stockRows = useMemo(
     () => store.list(searchText, inventoryFilter),
     [store, revision, searchText, inventoryFilter]
   );
+  const stockLogs = useMemo(
+    () => store.stockLogs({ type: logFilter, limit: 250 }),
+    [store, revision, logFilter]
+  );
+  const profitReport = useMemo(
+    () => store.profitReport(reportPeriod),
+    [store, revision, reportPeriod]
+  );
+
+  const filteredReceipts = useMemo(() => {
+    const q = receiptQuery.trim().toLowerCase();
+    return allReceipts.filter((r) => {
+      if (paymentFilter === 'refunded' && !r.refunded) return false;
+      if (
+        paymentFilter !== 'all' &&
+        paymentFilter !== 'refunded' &&
+        r.payment_method !== paymentFilter
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        r.receipt_no.toLowerCase().includes(q) ||
+        r.customer_name.toLowerCase().includes(q) ||
+        r.note.toLowerCase().includes(q) ||
+        r.items.some((it) => it.name.toLowerCase().includes(q))
+      );
+    });
+  }, [allReceipts, receiptQuery, paymentFilter]);
+
+  const cartCount = useMemo(
+    () => cart.reduce((sum, item) => sum + item.quantity, 0),
+    [cart]
+  );
+
+  const triggerPrint = (target: PrintTarget) => {
+    setPrintTarget(target);
+    window.setTimeout(() => {
+      window.print();
+    }, 80);
+  };
 
   const openInventory = (filter: InventoryFilter = 'all') => {
     setInventoryFilter(filter);
+    setStockView('medicines');
     setTab('stock');
   };
 
-  const openSalePicker = () => {
-    const available = store
-      .list()
-      .filter((m) => m.quantity > 0 && store.status(m) !== 'expired');
-    if (available.length === 0) {
-      notify('No medicines available to sell');
+  const addToCart = (medId: number) => {
+    const med = store.get(medId);
+    if (!med) return;
+    const sellable = store.sellableQuantity(med);
+    if (sellable <= 0) {
+      notify(`${med.name} has no unexpired stock`);
       return;
     }
-    setModal({ type: 'salePicker' });
+    setCart((prev) => {
+      const existing = prev.find((c) => c.medicineId === medId);
+      if (existing) {
+        if (existing.quantity >= sellable) {
+          notify(`Only ${sellable} sellable units of ${med.name}`);
+          return prev;
+        }
+        notify(`Added another ${med.name} to cart`);
+        return prev.map((c) =>
+          c.medicineId === medId ? { ...c, quantity: c.quantity + 1 } : c
+        );
+      }
+      notify(`${med.name} added to cart`);
+      return [...prev, { medicineId: medId, quantity: 1 }];
+    });
+  };
+
+  const handleInventoryScanKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    const q = searchText.trim();
+    if (!q) return;
+    const exact = store.findByBarcode(q);
+    if (exact) {
+      e.preventDefault();
+      addToCart(exact.id);
+      setSearchText('');
+    }
   };
 
   const handleLoadSamples = () => {
@@ -140,29 +304,39 @@ export default function App() {
     refresh();
   };
 
+  const syncSettingsInputs = () => {
+    setSettingsName(store.setting('pharmacy_name'));
+    setSettingsCurrency(store.setting('currency'));
+    setSettingsPhone(store.setting('phone'));
+    setSettingsAddress(store.setting('address'));
+    setSettingsLowStock(String(store.intSetting('low_stock')));
+    setSettingsExpiryDays(String(store.intSetting('expiry_days')));
+    setSettingsError('');
+    setBackupError('');
+    setPinMessage(null);
+  };
+
   const handleGoTab = (target: Tab) => {
     if (target === 'settings') {
-      setSettingsName(store.setting('pharmacy_name'));
-      setSettingsCurrency(store.setting('currency'));
-      setSettingsLowStock(String(store.intSetting('low_stock')));
-      setSettingsExpiryDays(String(store.intSetting('expiry_days')));
-      setSettingsError('');
+      guardProtected(() => {
+        syncSettingsInputs();
+        setTab('settings');
+      }, 'Settings');
+      return;
     }
     setTab(target);
   };
 
   const handleSaveSettings = () => {
     try {
-      store.saveSettings(
-        settingsName,
-        settingsCurrency,
-        settingsLowStock,
-        settingsExpiryDays
-      );
-      setSettingsName(store.setting('pharmacy_name'));
-      setSettingsCurrency(store.setting('currency'));
-      setSettingsLowStock(String(store.intSetting('low_stock')));
-      setSettingsExpiryDays(String(store.intSetting('expiry_days')));
+      store.saveSettings({
+        pharmacy_name: settingsName,
+        currency: settingsCurrency,
+        phone: settingsPhone,
+        address: settingsAddress,
+        low_stock: settingsLowStock,
+        expiry_days: settingsExpiryDays,
+      });
       setSettingsError('');
       notify('Settings saved');
       refresh();
@@ -171,11 +345,87 @@ export default function App() {
     }
   };
 
+  const handleSavePin = () => {
+    if (newPin !== confirmPin) {
+      setPinMessage({ tone: 'danger', text: 'PIN entries do not match.' });
+      return;
+    }
+    try {
+      store.setPin(newPin);
+      setNewPin('');
+      setConfirmPin('');
+      setPinUnlocked(true);
+      setPinMessage({ tone: 'ok', text: 'Local PIN lock enabled.' });
+      refresh();
+      notify('PIN lock saved');
+    } catch (err) {
+      setPinMessage({
+        tone: 'danger',
+        text: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  const handleClearPin = () => {
+    store.clearPin();
+    setPinUnlocked(false);
+    setPinMessage({ tone: 'ok', text: 'PIN lock turned off.' });
+    refresh();
+    notify('PIN lock disabled');
+  };
+
+  const handleExportBackup = () => {
+    triggerDownload(
+      `pharmacy-backup-${todayIso()}.json`,
+      store.exportBackupJson(),
+      'application/json'
+    );
+    notify('JSON backup downloaded');
+  };
+
+  const handlePickBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setBackupError('');
+    try {
+      const text = await file.text();
+      setPendingRestore(store.parseBackupJson(text));
+    } catch (err) {
+      setPendingRestore(null);
+      setBackupError(err instanceof Error ? err.message : 'Unable to read backup file');
+    }
+  };
+
+  const handleConfirmRestore = () => {
+    if (!pendingRestore) return;
+    store.restoreState(pendingRestore.state);
+    setPendingRestore(null);
+    setCart([]);
+    syncSettingsInputs();
+    refresh();
+    notify('Backup restored');
+  };
+
+  const handleExportCsv = (kind: 'medicines' | 'sales' | 'logs') => {
+    const stamp = todayIso();
+    if (kind === 'medicines') {
+      triggerDownload(`medicines-${stamp}.csv`, store.exportMedicinesCsv(), 'text/csv;charset=utf-8');
+      notify('Medicines CSV exported');
+    } else if (kind === 'sales') {
+      triggerDownload(`sales-${stamp}.csv`, store.exportReceiptsCsv(), 'text/csv;charset=utf-8');
+      notify('Sales CSV exported');
+    } else {
+      triggerDownload(`stock-log-${stamp}.csv`, store.exportStockLogsCsv(), 'text/csv;charset=utf-8');
+      notify('Stock log CSV exported');
+    }
+  };
+
   const headerInfo: Record<Tab, [string, string]> = {
     home: [store.setting('pharmacy_name'), formatHeaderDate()],
-    stock: ['Inventory', 'Medicines, stock levels and expiry dates'],
-    sales: ['Sales', 'Every sale recorded on this device'],
-    settings: ['Settings', 'Pharmacy details and alert rules'],
+    stock: ['Inventory', 'FEFO batches, barcode lookup, reorder POs and stock log'],
+    sales: ['Sales', 'Receipts, trend charts, credit ledger and cash close'],
+    settings: ['Settings', 'Pharmacy details, PIN lock, offline backups and exports'],
   };
 
   const [barTitle, barSubtitle] = headerInfo[tab];
@@ -186,22 +436,22 @@ export default function App() {
       reason = `Expired on ${formatDate(med.expiry)}`;
     } else if (status === 'expiring') {
       const d = daysUntil(med.expiry);
-      reason = `Expires in ${d} day${d !== 1 ? 's' : ''}  ·  ${med.quantity} left`;
+      reason = `Expires in ${d} day${d !== 1 ? 's' : ''} · ${store.sellableQuantity(med)} left`;
     } else if (status === 'out') {
-      reason = 'No units left';
+      reason = 'No unexpired units left';
     } else {
-      reason = `Only ${med.quantity} unit${med.quantity !== 1 ? 's' : ''} left`;
+      reason = `${store.sellableQuantity(med)} left (reorder at ${store.effectiveReorderLevel(med)})`;
     }
     return (
       <button
         key={med.id}
         type="button"
         onClick={() => setModal({ type: 'detail', id: med.id })}
-        className="w-full min-h-[52px] rounded-[8px] flex items-center justify-between gap-2.5 text-left hover:bg-[#F7F9F8] active:bg-[#F1F4F3] px-1 -mx-1 transition-colors cursor-pointer"
+        className="w-full min-h-[52px] rounded-[8px] flex items-center justify-between gap-2.5 text-left hover:bg-[#F7F9F8] active:bg-[#F1F4F3] px-1.5 -mx-1.5 transition-colors cursor-pointer"
       >
         <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-          <span className="text-[15px] font-bold text-ink truncate">{med.name}</span>
-          <span className="text-[13px] text-muted">{reason}</span>
+          <span className="text-[14.5px] font-bold text-ink truncate">{med.name}</span>
+          <span className="text-[12.5px] text-muted">{reason}</span>
         </div>
         <div className="shrink-0">
           <StatusPill status={status} />
@@ -210,17 +460,52 @@ export default function App() {
     );
   };
 
-  const renderSaleRow = (sale: Sale) => (
-    <div key={sale.id} className="min-h-[46px] flex items-center justify-between gap-2.5">
-      <div className="min-w-0 flex-1 flex flex-col gap-0.5">
-        <span className="text-[15px] font-bold text-ink truncate">{sale.name}</span>
-        <span className="text-[12.5px] text-muted">
-          {sale.quantity} × {money(sale.unit_price)}  ·  {formatSaleStamp(sale.sold_at)}
-        </span>
-      </div>
-      <span className="text-[15px] font-bold text-ink shrink-0">{money(sale.total)}</span>
-    </div>
-  );
+  const renderReceiptRow = (r: Receipt) => {
+    const itemCount = r.items.reduce((sum, it) => sum + it.quantity, 0);
+    const preview =
+      r.items.length === 1
+        ? r.items[0].name
+        : `${r.items[0].name} + ${r.items.length - 1} more`;
+    return (
+      <button
+        key={r.id}
+        type="button"
+        onClick={() => setModal({ type: 'receipt', id: r.id })}
+        className="w-full min-h-[52px] rounded-[8px] flex items-center justify-between gap-3 text-left hover:bg-[#F7F9F8] active:bg-[#F1F4F3] px-1.5 -mx-1.5 transition-colors cursor-pointer"
+      >
+        <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[14.5px] font-bold text-ink truncate">{preview}</span>
+            {r.refunded ? (
+              <span className="rounded-full bg-danger-soft text-danger text-[10.5px] font-bold px-2 h-[18px] inline-flex items-center shrink-0">
+                Refunded
+              </span>
+            ) : r.payment_method === 'Credit' ? (
+              <span className="rounded-full bg-warn-soft text-warn text-[10.5px] font-bold px-2 h-[18px] inline-flex items-center shrink-0">
+                Credit
+              </span>
+            ) : null}
+          </div>
+          <span className="text-[12px] text-muted">
+            {r.receipt_no} · {itemCount} unit{itemCount !== 1 ? 's' : ''} · {r.payment_method}
+            {r.customer_name ? ` (${r.customer_name})` : ''} · {formatSaleStamp(r.sold_at)}
+          </span>
+        </div>
+        <div className="text-right shrink-0">
+          <div
+            className={`text-[14.5px] font-bold ${
+              r.refunded ? 'line-through text-faint' : 'text-ink'
+            }`}
+          >
+            {money(r.total)}
+          </div>
+          {!r.refunded ? (
+            <div className="text-[11px] font-bold text-ok">+{money(r.profit)}</div>
+          ) : null}
+        </div>
+      </button>
+    );
+  };
 
   const renderHome = () => {
     const attention = summary.low + summary.expiring + summary.expired;
@@ -228,155 +513,207 @@ export default function App() {
       ? attention
         ? `${attention} item${attention !== 1 ? 's' : ''} need your attention today.`
         : 'All medicines are in good standing.'
-      : 'Add your first medicine to start tracking stock and sales.';
+      : 'Add your first medicine to start tracking batches, sales, credit and cash.';
 
-    const stats: Array<{
-      title: string;
-      value: string;
-      note: string;
-      colorClass: string;
-      filter: InventoryFilter;
-    }> = [
-      {
-        title: 'Medicines',
-        value: `${summary.medicines}`,
-        note: `${summary.units.toLocaleString()} units in stock`,
-        colorClass: 'text-ink',
-        filter: 'all',
-      },
-      {
-        title: 'Stock value',
-        value: money(summary.value),
-        note: 'at selling price',
-        colorClass: 'text-ink',
-        filter: 'all',
-      },
-      {
-        title: 'Low stock',
-        value: `${summary.low}`,
-        note: `at or below ${store.intSetting('low_stock')} units`,
-        colorClass: summary.low ? 'text-warn' : 'text-ink',
-        filter: 'low',
-      },
-      {
-        title: 'Expiring / expired',
-        value: `${summary.expiring} / ${summary.expired}`,
-        note: `within ${store.intSetting('expiry_days')} days`,
-        colorClass: summary.expired
-          ? 'text-danger'
-          : summary.expiring
-          ? 'text-warn'
-          : 'text-ink',
-        filter: summary.expired ? 'expired' : 'expiring',
-      },
-    ];
+    const todayMargin =
+      summary.today_total > 0 ? (summary.today_profit / summary.today_total) * 100 : 0;
 
     return (
-      <div className="h-full overflow-y-auto px-4 pt-[18px] pb-6 flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-[22px] font-bold text-ink leading-tight">{greeting()}</h2>
-          <p className="text-[14.5px] text-muted">{introLine}</p>
+      <div className="flex flex-col gap-4 pb-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+          <div className="flex flex-col gap-0.5">
+            <h2 className="text-[22px] font-bold text-ink leading-tight">{greeting()}</h2>
+            <p className="text-[14px] text-muted">{introLine}</p>
+          </div>
+          <div className="hidden lg:flex items-center gap-2.5">
+            <SecondaryButton onClick={() => setModal({ type: 'form', id: null })}>
+              <Plus className="w-4 h-4" />
+              Add medicine
+            </SecondaryButton>
+            <PrimaryButton onClick={() => setModal({ type: 'checkout' })}>
+              <ShoppingCart className="w-4 h-4" />
+              {cartCount > 0 ? `Cart (${cartCount})` : 'New sale'}
+            </PrimaryButton>
+          </div>
         </div>
 
-        {/* Hero sales card */}
-        <div className="bg-primary rounded-[16px] p-[18px] flex flex-col gap-1">
-          <span className="text-[13.5px] font-bold text-white/80">Today&apos;s sales</span>
-          <span className="text-[30px] font-bold text-white leading-tight">
-            {money(summary.today_total)}
-          </span>
-          <span className="text-[13.5px] text-white/80">
-            {summary.today_count} sale{summary.today_count !== 1 ? 's' : ''} today  ·  {' '}
-            {money(summary.week_total)} this week
-          </span>
+        {/* Hero sales & profit card */}
+        <div className="bg-primary rounded-[16px] p-5 grid grid-cols-1 sm:grid-cols-[1.4fr_1fr] gap-4 items-center">
+          <div className="flex flex-col gap-1">
+            <span className="text-[13px] font-bold text-white/80">Today&apos;s sales</span>
+            <span className="text-[30px] font-bold text-white leading-tight">
+              {money(summary.today_total)}
+            </span>
+            <span className="text-[13px] text-white/80">
+              {summary.today_count} receipt{summary.today_count !== 1 ? 's' : ''} today ·{' '}
+              {money(summary.week_total)} this week
+            </span>
+          </div>
+          <div className="sm:border-l sm:border-white/20 sm:pl-5 pt-3 sm:pt-0 border-t sm:border-t-0 border-white/20 flex flex-col gap-0.5">
+            <span className="text-[12.5px] font-bold text-white/80">Today&apos;s profit</span>
+            <span className="text-[22px] font-bold text-white leading-tight">
+              {money(summary.today_profit)}
+            </span>
+            <span className="text-[12.5px] text-white/80">
+              {todayMargin.toFixed(1)}% margin · {money(summary.month_profit)} this month
+            </span>
+          </div>
         </div>
 
-        {/* 2x2 Stat grid */}
-        <div className="grid grid-cols-2 gap-3">
-          {stats.map((st) => (
-            <Card
-              key={st.title}
-              onClick={() => openInventory(st.filter)}
-              className="p-3.5 flex flex-col gap-1"
-            >
-              <span className="text-[12.5px] font-bold text-muted">{st.title}</span>
-              <span className={`text-[20px] font-bold leading-tight ${st.colorClass}`}>
-                {st.value}
-              </span>
-              <span className="text-[12px] text-faint">{st.note}</span>
-            </Card>
-          ))}
-        </div>
+        {/* Stat grid */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <Card onClick={() => openInventory('all')} className="p-3.5 flex flex-col gap-1">
+            <span className="text-[12px] font-bold text-muted">Medicines</span>
+            <span className="text-[19px] font-bold text-ink leading-tight">
+              {summary.medicines}
+            </span>
+            <span className="text-[11.5px] text-faint">
+              {summary.units.toLocaleString()} units · Cost {money(summary.cost_value)}
+            </span>
+          </Card>
 
-        <div className="grid grid-cols-2 gap-3">
-          <PrimaryButton onClick={openSalePicker} className="h-[50px]">
-            Record a sale
-          </PrimaryButton>
-          <SecondaryButton
-            onClick={() => setModal({ type: 'form', id: null })}
-            className="h-[50px]"
+          <Card
+            onClick={() => {
+              setStockView('reorder');
+              setTab('stock');
+            }}
+            className="p-3.5 flex flex-col gap-1"
           >
+            <span className="text-[12px] font-bold text-muted">Low stock / POs</span>
+            <span
+              className={`text-[19px] font-bold leading-tight ${
+                summary.low ? 'text-warn' : 'text-ink'
+              }`}
+            >
+              {summary.low} / {summary.open_pos}
+            </span>
+            <span className="text-[11.5px] text-faint">Open reorder list</span>
+          </Card>
+
+          <Card
+            onClick={() => openInventory(summary.expired ? 'expired' : 'expiring')}
+            className="p-3.5 flex flex-col gap-1"
+          >
+            <span className="text-[12px] font-bold text-muted">Expiring / expired</span>
+            <span
+              className={`text-[19px] font-bold leading-tight ${
+                summary.expired ? 'text-danger' : summary.expiring ? 'text-warn' : 'text-ink'
+              }`}
+            >
+              {summary.expiring} / {summary.expired}
+            </span>
+            <span className="text-[11.5px] text-faint">
+              within {store.intSetting('expiry_days')} days
+            </span>
+          </Card>
+
+          <Card
+            onClick={() => {
+              setSalesView('credit');
+              setTab('sales');
+            }}
+            className="p-3.5 flex flex-col gap-1"
+          >
+            <span className="text-[12px] font-bold text-muted">Credit owed</span>
+            <span
+              className={`text-[19px] font-bold leading-tight ${
+                summary.credit_outstanding > 0 ? 'text-warn' : 'text-ink'
+              }`}
+            >
+              {money(summary.credit_outstanding)}
+            </span>
+            <span className="text-[11.5px] text-faint">Customer tabs ledger</span>
+          </Card>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 lg:hidden">
+          <PrimaryButton onClick={() => setModal({ type: 'checkout' })}>
+            <ShoppingCart className="w-4 h-4" />
+            {cartCount > 0 ? `Cart (${cartCount})` : 'New sale'}
+          </PrimaryButton>
+          <SecondaryButton onClick={() => setModal({ type: 'form', id: null })}>
+            <Plus className="w-4 h-4" />
             Add medicine
           </SecondaryButton>
         </div>
 
-        {/* Needs attention */}
-        <Card className="p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-[16px] font-bold text-ink">Needs attention</h3>
-            {alerts.length > 0 ? (
-              <span className="text-[13px] text-muted">
-                {alerts.length} item{alerts.length !== 1 ? 's' : ''}
-              </span>
-            ) : null}
-          </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+          <Card className="p-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[16px] font-bold text-ink">Needs attention</h3>
+              {alerts.length > 0 ? (
+                <span className="text-[12.5px] text-muted">
+                  {alerts.length} item{alerts.length !== 1 ? 's' : ''}
+                </span>
+              ) : null}
+            </div>
 
-          {!summary.medicines ? (
-            <>
-              <p className="text-[14px] text-muted leading-snug">
-                Your inventory is empty. Add medicines one by one, or load a sample list to
-                explore the app.
+            {!summary.medicines ? (
+              <>
+                <p className="text-[14px] text-muted leading-snug">
+                  Your inventory is empty. Add medicines one by one, or load a sample list
+                  (including multi-batch FEFO stock) to explore.
+                </p>
+                <SecondaryButton onClick={handleLoadSamples}>
+                  Load sample medicines
+                </SecondaryButton>
+              </>
+            ) : alerts.length === 0 ? (
+              <p className="text-[14px] text-muted">
+                Nothing is expired, expiring soon or running low.
               </p>
-              <SecondaryButton onClick={handleLoadSamples}>
-                Load sample medicines
-              </SecondaryButton>
-            </>
-          ) : alerts.length === 0 ? (
-            <p className="text-[14px] text-muted">
-              Nothing is expired, expiring soon or running low.
-            </p>
-          ) : (
-            <>
+            ) : (
+              <>
+                <div className="flex flex-col gap-1.5">
+                  {alerts.slice(0, 6).map((item, idx) => (
+                    <div key={item.med.id} className="flex flex-col gap-1.5">
+                      {idx > 0 ? <Divider /> : null}
+                      {renderAlertRow(item.status, item.med)}
+                    </div>
+                  ))}
+                </div>
+                {alerts.length > 6 ? (
+                  <SecondaryButton onClick={() => openInventory('low')}>
+                    View all {alerts.length}
+                  </SecondaryButton>
+                ) : null}
+              </>
+            )}
+          </Card>
+
+          <Card className="p-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[16px] font-bold text-ink">Recent receipts</h3>
+              {allReceipts.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSalesView('receipts');
+                    setTab('sales');
+                  }}
+                  className="text-[12.5px] font-bold text-primary cursor-pointer hover:underline"
+                >
+                  View all
+                </button>
+              ) : null}
+            </div>
+
+            {recentReceipts.length === 0 ? (
+              <p className="text-[14px] text-muted leading-snug">
+                No sales yet. Completed checkout receipts will appear here with profit totals.
+              </p>
+            ) : (
               <div className="flex flex-col gap-2">
-                {alerts.slice(0, 6).map((item, idx) => (
-                  <div key={item.med.id} className="flex flex-col gap-2">
+                {recentReceipts.map((r, idx) => (
+                  <div key={r.id} className="flex flex-col gap-2">
                     {idx > 0 ? <Divider /> : null}
-                    {renderAlertRow(item.status, item.med)}
+                    {renderReceiptRow(r)}
                   </div>
                 ))}
               </div>
-              {alerts.length > 6 ? (
-                <SecondaryButton onClick={() => openInventory('low')}>
-                  View all {alerts.length}
-                </SecondaryButton>
-              ) : null}
-            </>
-          )}
-        </Card>
-
-        {/* Recent sales */}
-        {recentSales.length > 0 ? (
-          <Card className="p-4 flex flex-col gap-3">
-            <h3 className="text-[16px] font-bold text-ink">Recent sales</h3>
-            <div className="flex flex-col gap-2.5">
-              {recentSales.map((sale, idx) => (
-                <div key={sale.id} className="flex flex-col gap-2.5">
-                  {idx > 0 ? <Divider /> : null}
-                  {renderSaleRow(sale)}
-                </div>
-              ))}
-            </div>
+            )}
           </Card>
-        ) : null}
+        </div>
       </div>
     );
   };
@@ -389,287 +726,1072 @@ export default function App() {
       { key: 'expired', label: `Expired ${summary.expired}` },
     ];
 
+    const logChips: Array<{ key: StockLogType | 'all'; label: string }> = [
+      { key: 'all', label: 'All' },
+      { key: 'restock', label: 'Restock' },
+      { key: 'adjustment', label: 'Adjusted' },
+      { key: 'sale', label: 'Sale' },
+      { key: 'refund', label: 'Refund' },
+    ];
+
     return (
-      <div className="h-full flex flex-col px-4 pt-3.5 gap-3">
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="flex-1">
-            <Field
-              value={searchText}
-              onChange={setSearchText}
-              placeholder="Search name, category or batch"
-            />
+      <div className="flex flex-col gap-3 pb-6">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="inline-flex rounded-[10px] border border-line bg-surface p-1 gap-1 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setStockView('medicines')}
+              className={`h-8 px-3 rounded-[7px] text-[13px] font-bold flex items-center gap-1.5 cursor-pointer ${
+                stockView === 'medicines' ? 'bg-primary text-white' : 'text-muted hover:text-ink'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5" />
+              Medicines
+            </button>
+            <button
+              type="button"
+              onClick={() => setStockView('reorder')}
+              className={`h-8 px-3 rounded-[7px] text-[13px] font-bold flex items-center gap-1.5 cursor-pointer ${
+                stockView === 'reorder' ? 'bg-primary text-white' : 'text-muted hover:text-ink'
+              }`}
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              Reorder / PO{summary.low > 0 ? ` (${summary.low})` : ''}
+            </button>
+            <button
+              type="button"
+              onClick={() => setStockView('log')}
+              className={`h-8 px-3 rounded-[7px] text-[13px] font-bold flex items-center gap-1.5 cursor-pointer ${
+                stockView === 'log' ? 'bg-primary text-white' : 'text-muted hover:text-ink'
+              }`}
+            >
+              <History className="w-3.5 h-3.5" />
+              Stock log
+            </button>
           </div>
-          <PrimaryButton
-            onClick={() => setModal({ type: 'form', id: null })}
-            className="w-[92px] shrink-0"
-          >
-            + Add
-          </PrimaryButton>
+
+          {stockView !== 'reorder' ? (
+            <SecondaryButton
+              onClick={() => handleExportCsv(stockView === 'medicines' ? 'medicines' : 'logs')}
+              className="h-9 px-3 text-[13px]"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              Export CSV
+            </SecondaryButton>
+          ) : null}
         </div>
 
-        <div className="grid grid-cols-4 gap-2 shrink-0">
-          {chips.map((c) => {
-            const active = inventoryFilter === c.key;
-            return (
-              <button
-                key={c.key}
-                type="button"
-                onClick={() => setInventoryFilter(c.key)}
-                className={`h-9 px-1 rounded-[10px] border text-[13px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-primary text-white border-primary'
-                    : 'bg-surface text-muted border-line hover:bg-[#F6F8F7]'
-                }`}
+        {stockView === 'medicines' ? (
+          <>
+            <div className="flex items-center gap-2.5">
+              <div className="flex-1">
+                <input
+                  type="text"
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                  onKeyDown={handleInventoryScanKey}
+                  placeholder="Search name, barcode, batch or supplier"
+                  className="w-full h-11 px-3 rounded-[9px] border border-[#D1D9D6] bg-white text-[14.5px] text-ink placeholder:text-faint outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                />
+              </div>
+              <PrimaryButton
+                onClick={() => setModal({ type: 'form', id: null })}
+                className="shrink-0"
               >
-                {c.label}
-              </button>
-            );
-          })}
-        </div>
+                <Plus className="w-4 h-4" />
+                Add
+              </PrimaryButton>
+            </div>
 
-        <div className="flex-1 overflow-y-auto pb-5 flex flex-col gap-2.5">
-          {stockRows.length === 0 ? (
-            <Card className="p-5 flex flex-col gap-1.5">
-              {searchText.trim() ? (
-                <>
-                  <h3 className="text-[16px] font-bold text-ink">No matches</h3>
-                  <p className="text-[14px] text-muted">
-                    Try a different name, category or batch number.
-                  </p>
-                </>
-              ) : inventoryFilter !== 'all' ? (
-                <>
-                  <h3 className="text-[16px] font-bold text-ink">Nothing here</h3>
-                  <p className="text-[14px] text-muted">
-                    No medicines match this filter right now.
-                  </p>
-                </>
-              ) : (
-                <>
-                  <h3 className="text-[16px] font-bold text-ink">No medicines yet</h3>
-                  <p className="text-[14px] text-muted">
-                    Tap + Add to record your first medicine.
-                  </p>
-                </>
-              )}
-            </Card>
-          ) : (
-            stockRows.map((med) => {
-              const status = store.status(med);
-              const details = [med.category || 'Other'];
-              if (med.batch) details.push(`Batch ${med.batch}`);
-              const expiryColor =
-                status === 'expired'
-                  ? 'text-danger'
-                  : status === 'expiring'
-                  ? 'text-warn'
-                  : 'text-muted';
+            <div className="grid grid-cols-4 gap-2 max-w-[460px]">
+              {chips.map((c) => {
+                const active = inventoryFilter === c.key;
+                return (
+                  <button
+                    key={c.key}
+                    type="button"
+                    onClick={() => setInventoryFilter(c.key)}
+                    className={`h-9 px-1 rounded-[10px] border text-[12.5px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-primary text-white border-primary'
+                        : 'bg-surface text-muted border-line hover:bg-[#F6F8F7]'
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                );
+              })}
+            </div>
 
-              return (
-                <Card
-                  key={med.id}
-                  onClick={() => setModal({ type: 'detail', id: med.id })}
-                  className="px-4 py-3.5 flex flex-col gap-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[16px] font-bold text-ink truncate">
-                      {med.name}
-                    </span>
-                    <StatusPill status={status} />
-                  </div>
-                  <span className="text-[13px] text-muted">{details.join('  ·  ')}</span>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={`text-[13px] ${expiryColor}`}>
-                      Expires {formatDate(med.expiry)}
-                    </span>
-                    <span className="text-[13.5px] font-bold text-ink text-right">
-                      {med.quantity.toLocaleString()} units  ·  {money(med.price)}
-                    </span>
+            {stockRows.length === 0 ? (
+              <Card className="p-5 flex flex-col gap-1.5">
+                {searchText.trim() ? (
+                  <>
+                    <h3 className="text-[16px] font-bold text-ink">No matches</h3>
+                    <p className="text-[14px] text-muted">
+                      Try a different name, barcode, batch number or supplier.
+                    </p>
+                  </>
+                ) : inventoryFilter !== 'all' ? (
+                  <>
+                    <h3 className="text-[16px] font-bold text-ink">Nothing here</h3>
+                    <p className="text-[14px] text-muted">
+                      No medicines match this filter right now.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <h3 className="text-[16px] font-bold text-ink">No medicines yet</h3>
+                    <p className="text-[14px] text-muted">
+                      Tap + Add to record your first medicine.
+                    </p>
+                  </>
+                )}
+              </Card>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:hidden gap-2.5">
+                  {stockRows.map((med) => {
+                    const status = store.status(med);
+                    const sellable = store.sellableQuantity(med);
+                    const details = [med.category || 'Other'];
+                    if (med.batches.length > 1) details.push(`${med.batches.length} batches`);
+                    else if (med.supplier) details.push(med.supplier);
+                    const expiryColor =
+                      status === 'expired'
+                        ? 'text-danger'
+                        : status === 'expiring'
+                        ? 'text-warn'
+                        : 'text-muted';
+
+                    return (
+                      <Card key={med.id} className="px-4 py-3.5 flex flex-col gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setModal({ type: 'detail', id: med.id })}
+                          className="text-left flex flex-col gap-1.5 cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[15.5px] font-bold text-ink truncate">
+                              {med.name}
+                            </span>
+                            <StatusPill status={status} />
+                          </div>
+                          <span className="text-[12.5px] text-muted truncate">
+                            {details.join(' · ')}
+                          </span>
+                          <div className="flex items-center justify-between gap-2 text-[12.5px]">
+                            <span className={expiryColor}>
+                              Exp {formatDate(med.expiry)}
+                            </span>
+                            <span className="font-bold text-ink">
+                              {med.quantity.toLocaleString()} units · {money(med.price)}
+                            </span>
+                          </div>
+                        </button>
+                        <div className="flex items-center justify-between pt-2 border-t border-line/70">
+                          <span className="text-[11.5px] text-faint">
+                            Cost {money(med.cost_price)} · Min {store.effectiveReorderLevel(med)}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={sellable <= 0}
+                            onClick={() => addToCart(med.id)}
+                            className="h-7 px-2.5 rounded-[7px] bg-primary-soft text-primary text-[12px] font-bold inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <ShoppingCart className="w-3 h-3" />
+                            + Cart
+                          </button>
+                        </div>
+                      </Card>
+                    );
+                  })}
+                </div>
+
+                <Card className="hidden lg:block overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-line bg-[#FAFBFB] text-[12px] font-bold text-muted">
+                          <th className="py-3 px-4">Medicine</th>
+                          <th className="py-3 px-3">Supplier / Barcode</th>
+                          <th className="py-3 px-3">Next Expiry (FEFO)</th>
+                          <th className="py-3 px-3 text-right">Stock</th>
+                          <th className="py-3 px-3 text-right">Cost / Sell</th>
+                          <th className="py-3 px-3">Status</th>
+                          <th className="py-3 px-4 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-line text-[13.5px]">
+                        {stockRows.map((med) => {
+                          const status = store.status(med);
+                          const sellable = store.sellableQuantity(med);
+                          const expiryColor =
+                            status === 'expired'
+                              ? 'text-danger font-bold'
+                              : status === 'expiring'
+                              ? 'text-warn font-bold'
+                              : 'text-muted';
+                          return (
+                            <tr
+                              key={med.id}
+                              onClick={() => setModal({ type: 'detail', id: med.id })}
+                              className="hover:bg-[#F8FAF9] cursor-pointer"
+                            >
+                              <td className="py-3 px-4">
+                                <div className="font-bold text-ink">{med.name}</div>
+                                <div className="text-[12px] text-muted">
+                                  {med.category}
+                                  {med.batches.length > 1
+                                    ? ` · ${med.batches.length} batches`
+                                    : ''}
+                                </div>
+                              </td>
+                              <td className="py-3 px-3">
+                                <div className="text-ink">{med.supplier || '—'}</div>
+                                <div className="text-[12px] text-muted">
+                                  {med.barcode || med.batch || 'No code'}
+                                </div>
+                              </td>
+                              <td className={`py-3 px-3 whitespace-nowrap ${expiryColor}`}>
+                                {formatDate(med.expiry)}
+                              </td>
+                              <td className="py-3 px-3 text-right whitespace-nowrap">
+                                <div className="font-bold text-ink">
+                                  {med.quantity.toLocaleString()}
+                                </div>
+                                <div className="text-[11.5px] text-faint">
+                                  Min {store.effectiveReorderLevel(med)}
+                                </div>
+                              </td>
+                              <td className="py-3 px-3 text-right whitespace-nowrap">
+                                <div className="font-bold text-ink">{money(med.price)}</div>
+                                <div className="text-[11.5px] text-muted">
+                                  Cost {money(med.cost_price)}
+                                </div>
+                              </td>
+                              <td className="py-3 px-3">
+                                <StatusPill status={status} />
+                              </td>
+                              <td
+                                className="py-3 px-4 text-right whitespace-nowrap"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  disabled={sellable <= 0}
+                                  onClick={() => addToCart(med.id)}
+                                  className="h-8 px-3 rounded-[8px] bg-primary-soft text-primary text-[12.5px] font-bold inline-flex items-center gap-1 hover:bg-[#D5EAE5] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  Cart
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 </Card>
-              );
-            })
-          )}
-        </div>
+              </>
+            )}
+          </>
+        ) : stockView === 'reorder' ? (
+          <ReorderPoView
+            store={store}
+            money={money}
+            onChanged={(msg) => {
+              refresh();
+              notify(msg);
+            }}
+            onPrintPo={(po) => triggerPrint({ kind: 'po', po })}
+          />
+        ) : (
+          <>
+            <div className="flex flex-wrap gap-2">
+              {logChips.map((c) => {
+                const active = logFilter === c.key;
+                return (
+                  <button
+                    key={c.key}
+                    type="button"
+                    onClick={() => setLogFilter(c.key)}
+                    className={`h-9 px-3 rounded-[10px] border text-[12.5px] font-bold cursor-pointer ${
+                      active
+                        ? 'bg-primary text-white border-primary'
+                        : 'bg-surface text-muted border-line hover:bg-[#F6F8F7]'
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <Card className="divide-y divide-line">
+              {stockLogs.length === 0 ? (
+                <div className="p-5 text-[14px] text-muted">
+                  No stock movements recorded yet.
+                </div>
+              ) : (
+                stockLogs.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="px-4 py-3 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 flex-1 flex flex-col gap-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[14px] font-bold text-ink truncate">
+                          {entry.medicine_name}
+                        </span>
+                        <LogTypePill type={entry.type} />
+                      </div>
+                      <span className="text-[12px] text-muted">
+                        {entry.note || 'Stock updated'} · {formatSaleStamp(entry.created_at)}
+                      </span>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div
+                        className={`text-[15px] font-bold ${
+                          entry.delta > 0 ? 'text-ok' : 'text-danger'
+                        }`}
+                      >
+                        {entry.delta > 0 ? `+${entry.delta}` : entry.delta}
+                      </div>
+                      <div className="text-[11.5px] text-faint">
+                        Bal {entry.balance_after}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </Card>
+          </>
+        )}
       </div>
     );
   };
 
   const renderSales = () => {
     const today = todayIso();
-    const groups: Array<{ day: string; label: string; items: Sale[] }> = [];
-    for (const sale of allSales) {
-      const day = sale.sold_at.slice(0, 10);
+    const groups: Array<{ day: string; label: string; items: Receipt[] }> = [];
+    for (const r of filteredReceipts) {
+      const day = r.sold_at.slice(0, 10);
       const last = groups[groups.length - 1];
       if (!last || last.day !== day) {
         groups.push({
           day,
           label: day === today ? 'Today' : formatDate(day),
-          items: [sale],
+          items: [r],
         });
       } else {
-        last.items.push(sale);
+        last.items.push(r);
       }
     }
 
+    const payFilterOptions: Array<{ key: PaymentMethod | 'all' | 'refunded'; label: string }> = [
+      { key: 'all', label: 'All' },
+      ...PAYMENT_METHODS.map((m) => ({ key: m, label: m })),
+      { key: 'refunded', label: 'Refunded' },
+    ];
+
     return (
-      <div className="h-full overflow-y-auto px-4 pt-[18px] pb-6 flex flex-col gap-4">
-        <div className="grid grid-cols-2 gap-3">
-          <Card className="p-3.5 flex flex-col gap-1">
-            <span className="text-[12.5px] font-bold text-muted">Today</span>
-            <span className="text-[20px] font-bold text-ink leading-tight">
-              {money(summary.today_total)}
-            </span>
-            <span className="text-[12px] text-faint">
-              {summary.today_count} sale{summary.today_count !== 1 ? 's' : ''}
-            </span>
-          </Card>
-          <Card className="p-3.5 flex flex-col gap-1">
-            <span className="text-[12.5px] font-bold text-muted">This week</span>
-            <span className="text-[20px] font-bold text-ink leading-tight">
-              {money(summary.week_total)}
-            </span>
-            <span className="text-[12px] text-faint">
-              {summary.week_count} sale{summary.week_count !== 1 ? 's' : ''}
-            </span>
-          </Card>
+      <div className="flex flex-col gap-4 pb-6">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="inline-flex rounded-[10px] border border-line bg-surface p-1 gap-1 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setSalesView('receipts')}
+              className={`h-8 px-3 rounded-[7px] text-[12.5px] font-bold flex items-center gap-1.5 cursor-pointer ${
+                salesView === 'receipts' ? 'bg-primary text-white' : 'text-muted hover:text-ink'
+              }`}
+            >
+              <ReceiptIcon className="w-3.5 h-3.5" />
+              Receipts
+            </button>
+            <button
+              type="button"
+              onClick={() => setSalesView('reports')}
+              className={`h-8 px-3 rounded-[7px] text-[12.5px] font-bold flex items-center gap-1.5 cursor-pointer ${
+                salesView === 'reports' ? 'bg-primary text-white' : 'text-muted hover:text-ink'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              Profit report
+            </button>
+            <button
+              type="button"
+              onClick={() => setSalesView('credit')}
+              className={`h-8 px-3 rounded-[7px] text-[12.5px] font-bold flex items-center gap-1.5 cursor-pointer ${
+                salesView === 'credit' ? 'bg-primary text-white' : 'text-muted hover:text-ink'
+              }`}
+            >
+              <Users className="w-3.5 h-3.5" />
+              Credit
+            </button>
+            <button
+              type="button"
+              onClick={() => setSalesView('cash')}
+              className={`h-8 px-3 rounded-[7px] text-[12.5px] font-bold flex items-center gap-1.5 cursor-pointer ${
+                salesView === 'cash' ? 'bg-primary text-white' : 'text-muted hover:text-ink'
+              }`}
+            >
+              <Wallet className="w-3.5 h-3.5" />
+              Cash &amp; Close
+            </button>
+          </div>
+
+          {(salesView === 'receipts' || salesView === 'reports') ? (
+            <div className="flex items-center gap-2">
+              {salesView === 'reports' ? (
+                <SecondaryButton
+                  onClick={() =>
+                    triggerPrint({
+                      kind: 'report',
+                      report: profitReport,
+                      periodLabel: PERIOD_LABELS[reportPeriod],
+                    })
+                  }
+                  className="h-9 px-3 text-[13px]"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  Print summary
+                </SecondaryButton>
+              ) : null}
+              <SecondaryButton
+                onClick={() => handleExportCsv('sales')}
+                className="h-9 px-3 text-[13px]"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                Export CSV
+              </SecondaryButton>
+            </div>
+          ) : null}
         </div>
 
-        <PrimaryButton onClick={openSalePicker}>Record a sale</PrimaryButton>
-
-        <Card className="p-4 flex flex-col gap-3">
-          <h3 className="text-[16px] font-bold text-ink">Sales history</h3>
-          {groups.length === 0 ? (
-            <p className="text-[14px] text-muted leading-snug">
-              No sales yet. Sales you record will appear here with the time and amount.
-            </p>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {groups.map((group) => (
-                <div key={group.day} className="flex flex-col gap-2.5">
-                  <span className="text-[12.5px] font-bold text-primary">
-                    {group.label}
-                  </span>
-                  {group.items.map((sale) => renderSaleRow(sale))}
-                </div>
-              ))}
+        {salesView === 'receipts' ? (
+          <>
+            <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+              <Card className="p-3.5 flex flex-col gap-0.5">
+                <span className="text-[12px] font-bold text-muted">Today</span>
+                <span className="text-[19px] font-bold text-ink leading-tight">
+                  {money(summary.today_total)}
+                </span>
+                <span className="text-[11.5px] text-ok font-bold">
+                  Profit {money(summary.today_profit)}
+                </span>
+              </Card>
+              <Card className="p-3.5 flex flex-col gap-0.5">
+                <span className="text-[12px] font-bold text-muted">This week</span>
+                <span className="text-[19px] font-bold text-ink leading-tight">
+                  {money(summary.week_total)}
+                </span>
+                <span className="text-[11.5px] text-ok font-bold">
+                  Profit {money(summary.week_profit)}
+                </span>
+              </Card>
+              <Card className="p-3.5 col-span-2 lg:col-span-1 flex flex-col gap-0.5">
+                <span className="text-[12px] font-bold text-muted">This month</span>
+                <span className="text-[19px] font-bold text-ink leading-tight">
+                  {money(summary.month_total)}
+                </span>
+                <span className="text-[11.5px] text-ok font-bold">
+                  Profit {money(summary.month_profit)}
+                </span>
+              </Card>
             </div>
-          )}
-        </Card>
+
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="flex-1">
+                <Field
+                  value={receiptQuery}
+                  onChange={setReceiptQuery}
+                  placeholder="Search receipt #, medicine, customer or note"
+                />
+              </div>
+              <PrimaryButton onClick={() => setModal({ type: 'checkout' })}>
+                <ShoppingCart className="w-4 h-4" />
+                {cartCount > 0 ? `Cart (${cartCount})` : 'New sale'}
+              </PrimaryButton>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {payFilterOptions.map((opt) => {
+                const active = paymentFilter === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setPaymentFilter(opt.key)}
+                    className={`h-8 px-3 rounded-[9px] border text-[12px] font-bold cursor-pointer ${
+                      active
+                        ? 'bg-primary text-white border-primary'
+                        : 'bg-surface text-muted border-line hover:bg-[#F6F8F7]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <Card className="p-4 flex flex-col gap-3">
+              <h3 className="text-[16px] font-bold text-ink">Sales history</h3>
+              {groups.length === 0 ? (
+                <p className="text-[14px] text-muted leading-snug">
+                  No matching receipts yet. Sales you complete will appear here.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-4">
+                  {groups.map((group) => (
+                    <div key={group.day} className="flex flex-col gap-2">
+                      <span className="text-[12.5px] font-bold text-primary">
+                        {group.label}
+                      </span>
+                      <div className="flex flex-col gap-1.5">
+                        {group.items.map((r, idx) => (
+                          <div key={r.id} className="flex flex-col gap-1.5">
+                            {idx > 0 ? <Divider /> : null}
+                            {renderReceiptRow(r)}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          </>
+        ) : salesView === 'reports' ? (
+          <>
+            <TrendChartsPanel store={store} currency={currency} />
+
+            <div className="flex flex-wrap gap-2">
+              {(['today', 'week', 'month', 'all'] as ReportPeriod[]).map((p) => {
+                const active = reportPeriod === p;
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setReportPeriod(p)}
+                    className={`h-9 px-3.5 rounded-[10px] border text-[13px] font-bold cursor-pointer ${
+                      active
+                        ? 'bg-primary text-white border-primary'
+                        : 'bg-surface text-muted border-line hover:bg-[#F6F8F7]'
+                    }`}
+                  >
+                    {PERIOD_LABELS[p]}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <Card className="p-4 flex flex-col gap-0.5">
+                <span className="text-[12px] font-bold text-muted">Revenue</span>
+                <span className="text-[20px] font-bold text-ink">
+                  {money(profitReport.revenue)}
+                </span>
+                <span className="text-[11.5px] text-faint">
+                  {profitReport.receipt_count} receipt{profitReport.receipt_count !== 1 ? 's' : ''} ·{' '}
+                  {profitReport.units_sold} units
+                </span>
+              </Card>
+              <Card className="p-4 flex flex-col gap-0.5">
+                <span className="text-[12px] font-bold text-muted">Cost of goods</span>
+                <span className="text-[20px] font-bold text-ink">
+                  {money(profitReport.cost)}
+                </span>
+                <span className="text-[11.5px] text-faint">
+                  Discounts {money(profitReport.discounts)}
+                </span>
+              </Card>
+              <Card className="p-4 flex flex-col gap-0.5">
+                <span className="text-[12px] font-bold text-muted">Gross profit</span>
+                <span
+                  className={`text-[20px] font-bold ${
+                    profitReport.profit < 0 ? 'text-danger' : 'text-ok'
+                  }`}
+                >
+                  {money(profitReport.profit)}
+                </span>
+                <span className="text-[11.5px] text-faint">After discounts</span>
+              </Card>
+              <Card className="p-4 flex flex-col gap-0.5">
+                <span className="text-[12px] font-bold text-muted">Margin</span>
+                <span className="text-[20px] font-bold text-primary">
+                  {profitReport.margin.toFixed(1)}%
+                </span>
+                <span className="text-[11.5px] text-faint">
+                  Refunds: {profitReport.refund_count} ({money(profitReport.refund_total)})
+                </span>
+              </Card>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+              <Card className="p-4 flex flex-col gap-3">
+                <h3 className="text-[16px] font-bold text-ink">Payment methods</h3>
+                {profitReport.by_payment.length === 0 ? (
+                  <p className="text-[14px] text-muted">No completed sales in this period.</p>
+                ) : (
+                  <div className="flex flex-col gap-3">
+                    {profitReport.by_payment.map((pm) => {
+                      const pct =
+                        profitReport.revenue > 0
+                          ? Math.round((pm.total / profitReport.revenue) * 100)
+                          : 0;
+                      return (
+                        <div key={pm.method} className="flex flex-col gap-1">
+                          <div className="flex items-center justify-between text-[13.5px]">
+                            <span className="font-bold text-ink">
+                              {pm.method}{' '}
+                              <span className="font-normal text-muted">
+                                ({pm.count} receipt{pm.count !== 1 ? 's' : ''})
+                              </span>
+                            </span>
+                            <span className="font-bold text-ink">
+                              {money(pm.total)} ({pct}%)
+                            </span>
+                          </div>
+                          <div className="h-2 w-full rounded-full bg-bg overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-primary"
+                              style={{ width: `${Math.min(100, pct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Card>
+
+              <Card className="p-4 flex flex-col gap-3">
+                <h3 className="text-[16px] font-bold text-ink">Top medicines by profit</h3>
+                {profitReport.top_medicines.length === 0 ? (
+                  <p className="text-[14px] text-muted">No completed sales in this period.</p>
+                ) : (
+                  <div className="divide-y divide-line">
+                    {profitReport.top_medicines.map((item) => (
+                      <div
+                        key={item.name}
+                        className="py-2.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[14px] font-bold text-ink truncate">
+                            {item.name}
+                          </div>
+                          <div className="text-[12px] text-muted">
+                            {item.quantity} units · Revenue {money(item.revenue)}
+                          </div>
+                        </div>
+                        <span
+                          className={`text-[14px] font-bold shrink-0 ${
+                            item.profit < 0 ? 'text-danger' : 'text-ok'
+                          }`}
+                        >
+                          {money(item.profit)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </div>
+          </>
+        ) : salesView === 'credit' ? (
+          <CreditLedgerView
+            store={store}
+            money={money}
+            onChanged={(msg) => {
+              refresh();
+              notify(msg);
+            }}
+          />
+        ) : (
+          <CashAndExpensesView
+            store={store}
+            money={money}
+            guardProtectedAction={(action) => guardProtected(action, 'cash close / expense edit')}
+            onChanged={(msg) => {
+              refresh();
+              notify(msg);
+            }}
+          />
+        )}
       </div>
     );
   };
 
   const renderSettings = () => (
-    <div className="h-full overflow-y-auto px-4 pt-[18px] pb-6 flex flex-col gap-4">
-      <Card className="p-4 flex flex-col gap-3.5">
-        <h3 className="text-[16px] font-bold text-ink">Pharmacy details</h3>
-        <Labeled label="Pharmacy name">
-          <Field
-            value={settingsName}
-            onChange={setSettingsName}
-            placeholder="Pharmacy name"
-          />
-        </Labeled>
-        <Labeled label="Currency label">
-          <Field
-            value={settingsCurrency}
-            onChange={setSettingsCurrency}
-            placeholder="GHS"
-          />
-        </Labeled>
+    <div className="flex flex-col gap-4 pb-6 max-w-[820px]">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+        <Card className="p-4 flex flex-col gap-3.5">
+          <h3 className="text-[16px] font-bold text-ink">Pharmacy details</h3>
+          <Labeled label="Pharmacy name">
+            <Field
+              value={settingsName}
+              onChange={setSettingsName}
+              placeholder="Pharmacy name"
+            />
+          </Labeled>
+          <Labeled label="Currency label">
+            <Field
+              value={settingsCurrency}
+              onChange={setSettingsCurrency}
+              placeholder="GHS"
+            />
+          </Labeled>
+          <Labeled label="Phone (shown on printed receipts)">
+            <Field
+              value={settingsPhone}
+              onChange={setSettingsPhone}
+              placeholder="e.g. +233 24 000 0000"
+            />
+          </Labeled>
+          <Labeled label="Address (shown on printed receipts)">
+            <Field
+              value={settingsAddress}
+              onChange={setSettingsAddress}
+              placeholder="Street, town or branch"
+            />
+          </Labeled>
+        </Card>
+
+        <div className="flex flex-col gap-4">
+          <Card className="p-4 flex flex-col gap-3.5">
+            <h3 className="text-[16px] font-bold text-ink">Alert rules</h3>
+            <Labeled label="Default low stock threshold">
+              <Field
+                value={settingsLowStock}
+                onChange={(v) => setSettingsLowStock(v.replace(/[^0-9]/g, ''))}
+                inputMode="numeric"
+              />
+            </Labeled>
+            <Labeled label="Warn this many days before expiry">
+              <Field
+                value={settingsExpiryDays}
+                onChange={(v) => setSettingsExpiryDays(v.replace(/[^0-9]/g, ''))}
+                inputMode="numeric"
+              />
+            </Labeled>
+          </Card>
+
+          {settingsError ? (
+            <p className="text-[13.5px] text-danger">{settingsError}</p>
+          ) : null}
+
+          <PrimaryButton onClick={handleSaveSettings}>Save settings</PrimaryButton>
+        </div>
+      </div>
+
+      {/* Local PIN Lock */}
+      <Card className="p-4 flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2">
+            {store.hasPin() ? (
+              <Lock className="w-4 h-4 text-primary" />
+            ) : (
+              <LockOpen className="w-4 h-4 text-muted" />
+            )}
+            <div>
+              <h3 className="text-[16px] font-bold text-ink">Local PIN lock</h3>
+              <p className="text-[12.5px] text-muted">
+                Protects Settings, refunds, medicine deletion, and day closing on a shared device.
+              </p>
+            </div>
+          </div>
+          {store.hasPin() ? (
+            <SecondaryButton
+              tone="muted"
+              onClick={() => {
+                setPinUnlocked(false);
+                setTab('home');
+                notify('Session locked');
+              }}
+              className="h-9 px-3 text-[12.5px]"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              Lock now
+            </SecondaryButton>
+          ) : null}
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2.5 items-end">
+          <Labeled label={store.hasPin() ? 'New PIN (4–6 digits)' : 'Set PIN (4–6 digits)'}>
+            <Field
+              type="password"
+              inputMode="numeric"
+              value={newPin}
+              onChange={(v) => setNewPin(v.replace(/[^0-9]/g, '').slice(0, 6))}
+              placeholder="••••"
+            />
+          </Labeled>
+          <Labeled label="Confirm PIN">
+            <Field
+              type="password"
+              inputMode="numeric"
+              value={confirmPin}
+              onChange={(v) => setConfirmPin(v.replace(/[^0-9]/g, '').slice(0, 6))}
+              placeholder="••••"
+            />
+          </Labeled>
+          <PrimaryButton onClick={handleSavePin}>Save PIN</PrimaryButton>
+        </div>
+
+        {store.hasPin() ? (
+          <div>
+            <button
+              type="button"
+              onClick={handleClearPin}
+              className="text-[12.5px] font-bold text-danger cursor-pointer hover:underline"
+            >
+              Turn off PIN lock
+            </button>
+          </div>
+        ) : null}
+
+        {pinMessage ? (
+          <p
+            className={`text-[13px] font-bold ${
+              pinMessage.tone === 'ok' ? 'text-ok' : 'text-danger'
+            }`}
+          >
+            {pinMessage.text}
+          </p>
+        ) : null}
       </Card>
 
-      <Card className="p-4 flex flex-col gap-3.5">
-        <h3 className="text-[16px] font-bold text-ink">Alert rules</h3>
-        <Labeled label="Low stock when units are at or below">
-          <Field
-            value={settingsLowStock}
-            onChange={(v) => setSettingsLowStock(v.replace(/[^0-9]/g, ''))}
-            inputMode="numeric"
-          />
-        </Labeled>
-        <Labeled label="Warn this many days before expiry">
-          <Field
-            value={settingsExpiryDays}
-            onChange={(v) => setSettingsExpiryDays(v.replace(/[^0-9]/g, ''))}
-            inputMode="numeric"
-          />
-        </Labeled>
+      {/* Backup & Restore */}
+      <Card className="p-4 flex flex-col gap-3">
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <h3 className="text-[16px] font-bold text-ink">Backup, restore &amp; exports</h3>
+            <p className="text-[13px] text-muted mt-0.5">
+              Save a full offline JSON backup of your medicines, batches, receipts, credit ledger,
+              purchase orders, expenses and settings.
+            </p>
+          </div>
+          <PWAInstallButton />
+        </div>
+
+        <input
+          ref={backupInputRef}
+          type="file"
+          accept=".json,application/json"
+          onChange={handlePickBackupFile}
+          className="hidden"
+        />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <PrimaryButton onClick={handleExportBackup}>
+            <Download className="w-4 h-4" />
+            Export JSON backup
+          </PrimaryButton>
+          <SecondaryButton onClick={() => backupInputRef.current?.click()}>
+            <Upload className="w-4 h-4" />
+            Restore from JSON
+          </SecondaryButton>
+        </div>
+
+        {backupError ? (
+          <p className="text-[13px] text-danger font-bold">{backupError}</p>
+        ) : null}
+
+        {pendingRestore ? (
+          <div className="rounded-[12px] border border-warn/40 bg-warn-soft/50 p-3.5 flex flex-col gap-2.5">
+            <div className="text-[13.5px] text-ink">
+              <strong>Restore backup from {pendingRestore.exportedAt}?</strong> Replacing
+              current browser data with {pendingRestore.counts.medicines} medicines,{' '}
+              {pendingRestore.counts.receipts} receipts and {pendingRestore.counts.logs}{' '}
+              stock log entries.
+            </div>
+            <div className="flex gap-2">
+              <SecondaryButton
+                tone="muted"
+                onClick={() => setPendingRestore(null)}
+                className="flex-1"
+              >
+                Cancel
+              </SecondaryButton>
+              <DangerButton onClick={handleConfirmRestore} className="flex-1">
+                Replace &amp; restore
+              </DangerButton>
+            </div>
+          </div>
+        ) : null}
+
+        <Divider />
+
+        <div className="flex flex-col gap-2">
+          <span className="text-[12.5px] font-bold text-muted">Spreadsheet exports (CSV)</span>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <SecondaryButton onClick={() => handleExportCsv('medicines')}>
+              <FileSpreadsheet className="w-4 h-4" />
+              Medicines
+            </SecondaryButton>
+            <SecondaryButton onClick={() => handleExportCsv('sales')}>
+              <FileSpreadsheet className="w-4 h-4" />
+              Sales
+            </SecondaryButton>
+            <SecondaryButton onClick={() => handleExportCsv('logs')}>
+              <FileSpreadsheet className="w-4 h-4" />
+              Stock log
+            </SecondaryButton>
+          </div>
+        </div>
       </Card>
-
-      {settingsError ? (
-        <p className="text-[13.5px] text-danger">{settingsError}</p>
-      ) : null}
-
-      <PrimaryButton onClick={handleSaveSettings}>Save settings</PrimaryButton>
 
       <Card className="p-4 flex flex-col gap-1.5">
         <h3 className="text-[16px] font-bold text-ink">About</h3>
         <p className="text-[14px] text-muted leading-snug">
-          Pharmacy Manager {APP_VERSION}. Works fully offline: your medicines, sales and
-          settings are stored only in this browser, so no internet connection is needed.
+          Pharmacy Manager {APP_VERSION}. Works fully offline as an installable web app: all
+          records live only on this device. Use JSON backups regularly to keep safe copies.
         </p>
       </Card>
     </div>
   );
 
-  // Modal lookup
-  const modalMed =
-    'id' in modal && modal.id !== null ? store.get(modal.id) : null;
+  const modalMed = 'id' in modal && modal.id !== null ? store.get(modal.id) : null;
+  const modalReceipt = modal.type === 'receipt' ? store.getReceipt(modal.id) : null;
 
   return (
-    <div className="h-full w-full flex justify-center bg-[#E9ECEA]">
-      <div className="relative h-full w-full max-w-[480px] flex flex-col bg-bg sm:shadow-lg sm:border-x sm:border-line overflow-hidden">
-        {/* Top app bar */}
-        <header className="shrink-0 min-h-[72px] bg-primary px-5 py-3 flex flex-col justify-center">
-          <h1 className="text-[19px] font-bold text-white leading-tight truncate">
-            {barTitle}
-          </h1>
-          <p className="text-[13px] text-white/78 leading-tight truncate mt-0.5">
-            {barSubtitle}
-          </p>
-        </header>
-
-        {/* Main screen */}
-        <main className="flex-1 min-h-0">
-          {tab === 'home' && renderHome()}
-          {tab === 'stock' && renderStock()}
-          {tab === 'sales' && renderSales()}
-          {tab === 'settings' && renderSettings()}
-        </main>
-
-        {/* Bottom navigation */}
-        <nav className="shrink-0 h-[62px] bg-surface border-t border-line grid grid-cols-4">
-          {NAV_ITEMS.map((item) => {
-            const active = tab === item.target;
-            return (
-              <button
-                key={item.target}
-                type="button"
-                onClick={() => handleGoTab(item.target)}
-                className={`relative flex items-center justify-center text-[13px] cursor-pointer transition-colors ${
-                  active ? 'text-primary font-bold' : 'text-muted font-normal hover:text-ink'
-                }`}
-              >
-                {active ? (
-                  <span className="absolute top-0 left-1/2 -translate-x-1/2 w-9 h-[3px] rounded-full bg-primary" />
-                ) : null}
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Toast notification */}
-        {toast ? (
-          <div className="pointer-events-none absolute bottom-[78px] left-1/2 -translate-x-1/2 z-40 max-w-[90%] rounded-full bg-[#17211F]/92 px-4 h-10 flex items-center justify-center text-white text-[14px] font-bold whitespace-nowrap shadow-md">
-            {toast}
+    <>
+      <div className="h-full w-full flex bg-bg print:hidden overflow-hidden">
+        {/* Desktop sidebar navigation */}
+        <aside className="hidden lg:flex w-[252px] shrink-0 flex-col bg-surface border-r border-line">
+          <div className="h-[72px] bg-primary px-5 flex flex-col justify-center shrink-0">
+            <span className="text-[17px] font-bold text-white truncate">
+              {store.setting('pharmacy_name')}
+            </span>
+            <span className="text-[11.5px] text-white/75">Pharmacy Manager</span>
           </div>
-        ) : null}
+
+          <div className="p-3.5 flex flex-col gap-2">
+            <PrimaryButton
+              onClick={() => setModal({ type: 'checkout' })}
+              className="w-full"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              {cartCount > 0 ? `Open cart (${cartCount})` : 'New sale'}
+            </PrimaryButton>
+            <PWAInstallButton className="w-full" />
+          </div>
+
+          <nav className="flex-1 px-3 flex flex-col gap-1">
+            {NAV_ITEMS.map(({ target, label, Icon }) => {
+              const active = tab === target;
+              return (
+                <button
+                  key={target}
+                  type="button"
+                  onClick={() => handleGoTab(target)}
+                  className={`h-11 px-3 rounded-[10px] flex items-center gap-3 text-[14px] cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-primary-soft text-primary font-bold'
+                      : 'text-muted hover:bg-bg hover:text-ink font-medium'
+                  }`}
+                >
+                  <Icon className="w-[18px] h-[18px]" />
+                  <span className="flex-1 text-left">{label}</span>
+                  {target === 'settings' && store.hasPin() && !pinUnlocked ? (
+                    <Lock className="w-3.5 h-3.5 text-faint" />
+                  ) : null}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="p-3.5 border-t border-line">
+            <div className="rounded-[12px] bg-bg p-3 flex flex-col gap-0.5">
+              <span className="text-[11.5px] font-bold text-muted">Today</span>
+              <span className="text-[16px] font-bold text-ink">
+                {money(summary.today_total)}
+              </span>
+              <span className="text-[11.5px] font-bold text-ok">
+                Profit {money(summary.today_profit)}
+              </span>
+            </div>
+          </div>
+        </aside>
+
+        {/* Main shell column */}
+        <div className="relative flex-1 min-w-0 h-full flex flex-col bg-bg">
+          <header className="shrink-0 min-h-[72px] bg-primary lg:bg-surface lg:border-b lg:border-line px-5 lg:px-7 py-3 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex flex-col justify-center">
+              <h1 className="text-[19px] font-bold text-white lg:text-ink leading-tight truncate">
+                {barTitle}
+              </h1>
+              <p className="text-[12.5px] text-white/78 lg:text-muted leading-tight truncate mt-0.5">
+                {barSubtitle}
+              </p>
+            </div>
+            <div className="lg:hidden flex items-center gap-2 shrink-0">
+              <PWAInstallButton compact />
+              <button
+                type="button"
+                onClick={() => setModal({ type: 'checkout' })}
+                className="h-9 px-3 rounded-[9px] bg-white/15 text-white text-[13px] font-bold flex items-center gap-1.5 cursor-pointer"
+                aria-label="Open cart"
+              >
+                <ShoppingCart className="w-4 h-4" />
+                <span>{cartCount > 0 ? cartCount : 'Cart'}</span>
+              </button>
+            </div>
+          </header>
+
+          <main className="flex-1 min-h-0 overflow-y-auto">
+            <div className="w-full max-w-[1160px] mx-auto px-4 lg:px-7 pt-4 lg:pt-6">
+              {tab === 'home' && renderHome()}
+              {tab === 'stock' && renderStock()}
+              {tab === 'sales' && renderSales()}
+              {tab === 'settings' && renderSettings()}
+            </div>
+          </main>
+
+          <nav className="lg:hidden shrink-0 h-[62px] bg-surface border-t border-line grid grid-cols-4">
+            {NAV_ITEMS.map(({ target, label, Icon }) => {
+              const active = tab === target;
+              return (
+                <button
+                  key={target}
+                  type="button"
+                  onClick={() => handleGoTab(target)}
+                  className={`relative flex flex-col items-center justify-center gap-0.5 text-[11.5px] cursor-pointer transition-colors ${
+                    active ? 'text-primary font-bold' : 'text-muted font-normal hover:text-ink'
+                  }`}
+                >
+                  {active ? (
+                    <span className="absolute top-0 left-1/2 -translate-x-1/2 w-9 h-[3px] rounded-full bg-primary" />
+                  ) : null}
+                  <Icon className="w-[18px] h-[18px]" />
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {cartCount > 0 && modal.type === 'none' ? (
+            <button
+              type="button"
+              onClick={() => setModal({ type: 'checkout' })}
+              className="lg:hidden absolute bottom-[74px] right-4 z-30 h-11 px-4 rounded-full bg-primary text-white text-[13.5px] font-bold shadow-lg flex items-center gap-2 cursor-pointer"
+            >
+              <ShoppingCart className="w-4 h-4" />
+              Checkout ({cartCount})
+            </button>
+          ) : null}
+
+          {toast ? (
+            <div className="pointer-events-none absolute bottom-[78px] lg:bottom-6 left-1/2 -translate-x-1/2 z-40 max-w-[90%] rounded-full bg-[#17211F]/92 px-4 h-10 flex items-center justify-center text-white text-[13.5px] font-bold whitespace-nowrap shadow-md">
+              {toast}
+            </div>
+          ) : null}
+        </div>
       </div>
 
-      {/* Active modal sheet */}
+      {/* Modals */}
       {modal.type === 'detail' && modalMed ? (
         <MedicineDetailSheet
           med={modalMed}
@@ -677,9 +1799,15 @@ export default function App() {
           money={money}
           onClose={() => setModal({ type: 'none' })}
           onRestock={() => setModal({ type: 'restock', id: modalMed.id })}
+          onAdjust={() => setModal({ type: 'adjust', id: modalMed.id })}
           onEdit={() => setModal({ type: 'form', id: modalMed.id })}
-          onDelete={() => setModal({ type: 'delete', id: modalMed.id })}
-          onSell={() => setModal({ type: 'sell', id: modalMed.id })}
+          onDelete={() =>
+            guardProtected(() => setModal({ type: 'delete', id: modalMed.id }), 'deleting medicines')
+          }
+          onAddToCart={() => {
+            addToCart(modalMed.id);
+            setModal({ type: 'none' });
+          }}
         />
       ) : null}
 
@@ -709,12 +1837,26 @@ export default function App() {
         />
       ) : null}
 
+      {modal.type === 'adjust' && modalMed ? (
+        <AdjustStockSheet
+          med={modalMed}
+          store={store}
+          onClose={() => setModal({ type: 'none' })}
+          onSaved={(msg) => {
+            setModal({ type: 'none' });
+            notify(msg);
+            refresh();
+          }}
+        />
+      ) : null}
+
       {modal.type === 'delete' && modalMed ? (
         <ConfirmDeleteSheet
           med={modalMed}
           store={store}
           onClose={() => setModal({ type: 'none' })}
           onDeleted={(msg) => {
+            setCart((prev) => prev.filter((c) => c.medicineId !== modalMed.id));
             setModal({ type: 'none' });
             notify(msg);
             refresh();
@@ -722,30 +1864,66 @@ export default function App() {
         />
       ) : null}
 
-      {modal.type === 'salePicker' ? (
-        <SalePickerSheet
-          meds={store
-            .list()
-            .filter((m) => m.quantity > 0 && store.status(m) !== 'expired')}
-          money={money}
-          onClose={() => setModal({ type: 'none' })}
-          onPick={(id) => setModal({ type: 'sell', id })}
-        />
-      ) : null}
-
-      {modal.type === 'sell' && modalMed ? (
-        <SellSheet
-          med={modalMed}
+      {modal.type === 'checkout' ? (
+        <CheckoutSheet
+          cart={cart}
+          setCart={setCart}
           store={store}
           money={money}
           onClose={() => setModal({ type: 'none' })}
-          onSold={(msg) => {
-            setModal({ type: 'none' });
-            notify(msg);
+          onCompleted={(receipt) => {
             refresh();
+            notify(`Receipt ${receipt.receipt_no} recorded`);
+            setModal({ type: 'receipt', id: receipt.id });
           }}
         />
       ) : null}
-    </div>
+
+      {modal.type === 'receipt' && modalReceipt ? (
+        <ReceiptSheet
+          receipt={modalReceipt}
+          store={store}
+          money={money}
+          onClose={() => setModal({ type: 'none' })}
+          onPrint={() => triggerPrint({ kind: 'receipt', receipt: modalReceipt })}
+          onRequestRefund={() => {
+            if (!store.hasPin() || pinUnlocked) return true;
+            setPinPrompt({
+              title: 'PIN required for refund',
+              subtitle: 'Enter your local PIN to issue a refund.',
+              onSuccess: () => {
+                setPinUnlocked(true);
+                setPinPrompt(null);
+              },
+            });
+            return false;
+          }}
+          onRefunded={(msg) => {
+            refresh();
+            notify(msg);
+          }}
+        />
+      ) : null}
+
+      {pinPrompt ? (
+        <PinLockSheet
+          title={pinPrompt.title}
+          subtitle={pinPrompt.subtitle}
+          store={store}
+          onClose={() => setPinPrompt(null)}
+          onUnlocked={pinPrompt.onSuccess}
+        />
+      ) : null}
+
+      <OfflineIndicator />
+
+      <PrintableViews
+        target={printTarget}
+        pharmacyName={store.setting('pharmacy_name')}
+        phone={store.setting('phone')}
+        address={store.setting('address')}
+        money={money}
+      />
+    </>
   );
 }

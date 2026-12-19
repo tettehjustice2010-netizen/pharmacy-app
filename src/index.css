@@ -29,3 +29,12 @@
     -webkit-font-smoothing: antialiased;
   }
 }
+
+@media print {
+  html,
+  body,
+  #root {
+    height: auto !important;
+    background: #FFFFFF !important;
+  }
+}

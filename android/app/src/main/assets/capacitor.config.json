@@ -1,0 +1,9 @@
+{
+	"appId": "org.example.pharmacy",
+	"appName": "Pharmacy Manager",
+	"webDir": "dist",
+	"android": {
+		"backgroundColor": "#0E6B5C",
+		"allowMixedContent": false
+	}
+}

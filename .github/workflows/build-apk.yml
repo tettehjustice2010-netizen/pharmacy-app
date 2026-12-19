@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: apk-${{ github.ref }}
@@ -20,6 +20,14 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Read app version
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "apk=Pharmacy-Manager-v$VERSION.apk" >> "$GITHUB_OUTPUT"
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -60,13 +68,27 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
 
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Pharmacy-Manager.apk
+      - name: Package versioned APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk "${{ steps.meta.outputs.apk }}"
 
-      - name: Upload downloadable APK
+      - name: Upload downloadable APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Pharmacy-Manager-APK
-          path: Pharmacy-Manager.apk
+          name: Pharmacy-Manager-v${{ steps.meta.outputs.version }}-APK
+          path: ${{ steps.meta.outputs.apk }}
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          APK: ${{ steps.meta.outputs.apk }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" \
+              --title "Pharmacy Manager $TAG" \
+              --generate-notes
+          fi

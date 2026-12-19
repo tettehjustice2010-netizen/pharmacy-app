@@ -4,7 +4,6 @@ import {
   Lock,
   Minus,
   Plus,
-  Printer,
   RotateCcw,
   ShoppingCart,
   Trash2,
@@ -1202,7 +1201,6 @@ export function ReceiptSheet({
   store,
   money,
   onClose,
-  onPrint,
   onRequestRefund,
   onRefunded,
 }: {
@@ -1210,7 +1208,6 @@ export function ReceiptSheet({
   store: PharmacyStore;
   money: (value: number) => string;
   onClose: () => void;
-  onPrint: () => void;
   onRequestRefund?: () => boolean; // return false if PIN prompt was opened instead
   onRefunded: (message: string) => void;
 }) {
@@ -1270,10 +1267,6 @@ export function ReceiptSheet({
                 Refund
               </SecondaryButton>
             ) : null}
-            <PrimaryButton onClick={onPrint} className="flex-1">
-              <Printer className="w-4 h-4" />
-              Print
-            </PrimaryButton>
           </>
         )
       }

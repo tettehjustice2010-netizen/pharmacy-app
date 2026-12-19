@@ -231,7 +231,7 @@ export function Sheet({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0D1412]/55 p-3 print:hidden"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0D1412]/55 p-3"
       onClick={onClose}
     >
       <div

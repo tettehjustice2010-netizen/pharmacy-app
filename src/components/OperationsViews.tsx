@@ -13,7 +13,6 @@ import {
   CheckCircle2,
   ClipboardList,
   Plus,
-  Printer,
   Trash2,
   UserPlus,
   Wallet,
@@ -121,12 +120,10 @@ export function ReorderPoView({
   store,
   money,
   onChanged,
-  onPrintPo,
 }: {
   store: PharmacyStore;
   money: (value: number) => string;
   onChanged: (message: string) => void;
-  onPrintPo: (po: PurchaseOrder) => void;
 }) {
   const suggestions = store.reorderSuggestions();
   const orders = store.purchaseOrders();
@@ -319,36 +316,27 @@ export function ReorderPoView({
                   {po.items.map((it) => `${it.name} ×${it.quantity}`).join(', ')}
                 </div>
 
-                <div className="flex items-center gap-2 flex-wrap pt-1">
-                  <SecondaryButton
-                    onClick={() => onPrintPo(po)}
-                    className="h-9 px-3 text-[12.5px]"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    Print PO
-                  </SecondaryButton>
-                  {po.status === 'ordered' ? (
-                    <>
-                      <PrimaryButton
-                        onClick={() => openReceiveSheet(po)}
-                        className="h-9 px-3 text-[12.5px]"
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Receive order
-                      </PrimaryButton>
-                      <SecondaryButton
-                        tone="danger"
-                        onClick={() => {
-                          store.cancelPurchaseOrder(po.id);
-                          onChanged(`${po.po_no} cancelled`);
-                        }}
-                        className="h-9 px-3 text-[12.5px]"
-                      >
-                        Cancel
-                      </SecondaryButton>
-                    </>
-                  ) : null}
-                </div>
+                {po.status === 'ordered' ? (
+                  <div className="flex items-center gap-2 flex-wrap pt-1">
+                    <PrimaryButton
+                      onClick={() => openReceiveSheet(po)}
+                      className="h-9 px-3 text-[12.5px]"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      Receive order
+                    </PrimaryButton>
+                    <SecondaryButton
+                      tone="danger"
+                      onClick={() => {
+                        store.cancelPurchaseOrder(po.id);
+                        onChanged(`${po.po_no} cancelled`);
+                      }}
+                      className="h-9 px-3 text-[12.5px]"
+                    >
+                      Cancel
+                    </SecondaryButton>
+                  </div>
+                ) : null}
               </Card>
             ))}
           </div>

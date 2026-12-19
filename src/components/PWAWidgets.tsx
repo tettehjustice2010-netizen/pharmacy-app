@@ -83,7 +83,7 @@ export function OfflineIndicator() {
   if (isOnline) return null;
 
   return (
-    <div className="fixed bottom-[74px] lg:bottom-4 left-4 z-40 rounded-full bg-warn text-white px-3 h-8 text-[12px] font-bold shadow-md inline-flex items-center gap-1.5 print:hidden">
+    <div className="fixed bottom-[74px] lg:bottom-4 left-4 z-40 rounded-full bg-warn text-white px-3 h-8 text-[12px] font-bold shadow-md inline-flex items-center gap-1.5">
       <WifiOff className="w-3.5 h-3.5" />
       Offline mode
     </div>

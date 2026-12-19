@@ -14547,7 +14547,7 @@ function createLucideIcon(iconDataOrName, iconNode = [], aliases = []) {
   }
   return Component;
 }
-const __iconData$o = {
+const __iconData$n = {
   name: "barcode",
   size: 24,
   node: [
@@ -14558,9 +14558,9 @@ const __iconData$o = {
     ["path", { d: "M21 5v14", key: "nzette" }]
   ]
 };
-__iconData$o.node;
-const Barcode = createLucideIcon(__iconData$o);
-const __iconData$n = {
+__iconData$n.node;
+const Barcode = createLucideIcon(__iconData$n);
+const __iconData$m = {
   name: "chart-column",
   size: 24,
   node: [
@@ -14571,9 +14571,9 @@ const __iconData$n = {
   ],
   aliases: ["bar-chart-3"]
 };
-__iconData$n.node;
-const ChartColumn = createLucideIcon(__iconData$n);
-const __iconData$m = {
+__iconData$m.node;
+const ChartColumn = createLucideIcon(__iconData$m);
+const __iconData$l = {
   name: "circle-check",
   size: 24,
   node: [
@@ -14582,9 +14582,9 @@ const __iconData$m = {
   ],
   aliases: ["check-circle-2"]
 };
-__iconData$m.node;
-const CircleCheck = createLucideIcon(__iconData$m);
-const __iconData$l = {
+__iconData$l.node;
+const CircleCheck = createLucideIcon(__iconData$l);
+const __iconData$k = {
   name: "clipboard-list",
   size: 24,
   node: [
@@ -14602,9 +14602,9 @@ const __iconData$l = {
     ["path", { d: "M8 16h.01", key: "18s6g9" }]
   ]
 };
-__iconData$l.node;
-const ClipboardList = createLucideIcon(__iconData$l);
-const __iconData$k = {
+__iconData$k.node;
+const ClipboardList = createLucideIcon(__iconData$k);
+const __iconData$j = {
   name: "download",
   size: 24,
   node: [
@@ -14613,9 +14613,9 @@ const __iconData$k = {
     ["path", { d: "m7 10 5 5 5-5", key: "brsn70" }]
   ]
 };
-__iconData$k.node;
-const Download = createLucideIcon(__iconData$k);
-const __iconData$j = {
+__iconData$j.node;
+const Download = createLucideIcon(__iconData$j);
+const __iconData$i = {
   name: "file-spreadsheet",
   size: 24,
   node: [
@@ -14633,9 +14633,9 @@ const __iconData$j = {
     ["path", { d: "M14 17h2", key: "10kma7" }]
   ]
 };
-__iconData$j.node;
-const FileSpreadsheet = createLucideIcon(__iconData$j);
-const __iconData$i = {
+__iconData$i.node;
+const FileSpreadsheet = createLucideIcon(__iconData$i);
+const __iconData$h = {
   name: "layout-dashboard",
   size: 24,
   node: [
@@ -14645,9 +14645,9 @@ const __iconData$i = {
     ["rect", { width: "7", height: "5", x: "3", y: "16", rx: "1", key: "ldoo1y" }]
   ]
 };
-__iconData$i.node;
-const LayoutDashboard = createLucideIcon(__iconData$i);
-const __iconData$h = {
+__iconData$h.node;
+const LayoutDashboard = createLucideIcon(__iconData$h);
+const __iconData$g = {
   name: "lock-open",
   size: 24,
   node: [
@@ -14656,9 +14656,9 @@ const __iconData$h = {
   ],
   aliases: ["unlock"]
 };
-__iconData$h.node;
-const LockOpen = createLucideIcon(__iconData$h);
-const __iconData$g = {
+__iconData$g.node;
+const LockOpen = createLucideIcon(__iconData$g);
+const __iconData$f = {
   name: "lock",
   size: 24,
   node: [
@@ -14666,16 +14666,16 @@ const __iconData$g = {
     ["path", { d: "M7 11V7a5 5 0 0 1 10 0v4", key: "fwvmzm" }]
   ]
 };
-__iconData$g.node;
-const Lock = createLucideIcon(__iconData$g);
-const __iconData$f = {
+__iconData$f.node;
+const Lock = createLucideIcon(__iconData$f);
+const __iconData$e = {
   name: "minus",
   size: 24,
   node: [["path", { d: "M5 12h14", key: "1ays0h" }]]
 };
-__iconData$f.node;
-const Minus = createLucideIcon(__iconData$f);
-const __iconData$e = {
+__iconData$e.node;
+const Minus = createLucideIcon(__iconData$e);
+const __iconData$d = {
   name: "package",
   size: 24,
   node: [
@@ -14691,9 +14691,9 @@ const __iconData$e = {
     ["path", { d: "m7.5 4.27 9 5.15", key: "1c824w" }]
   ]
 };
-__iconData$e.node;
-const Package = createLucideIcon(__iconData$e);
-const __iconData$d = {
+__iconData$d.node;
+const Package = createLucideIcon(__iconData$d);
+const __iconData$c = {
   name: "plus",
   size: 24,
   node: [
@@ -14701,25 +14701,8 @@ const __iconData$d = {
     ["path", { d: "M12 5v14", key: "s699le" }]
   ]
 };
-__iconData$d.node;
-const Plus = createLucideIcon(__iconData$d);
-const __iconData$c = {
-  name: "printer",
-  size: 24,
-  node: [
-    [
-      "path",
-      {
-        d: "M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2",
-        key: "143wyd"
-      }
-    ],
-    ["path", { d: "M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6", key: "1itne7" }],
-    ["rect", { x: "6", y: "14", width: "12", height: "8", rx: "1", key: "1ue0tg" }]
-  ]
-};
 __iconData$c.node;
-const Printer = createLucideIcon(__iconData$c);
+const Plus = createLucideIcon(__iconData$c);
 const __iconData$b = {
   name: "receipt",
   size: 24,
@@ -41768,7 +41751,7 @@ var BarChart = /* @__PURE__ */ reactExports.forwardRef((props, ref) => {
     ref
   });
 });
-const APP_VERSION = "3.0.0";
+const APP_VERSION = "3.1.0";
 const DEFAULT_SETTINGS = {
   pharmacy_name: "My Pharmacy",
   currency: "GHS",
@@ -43489,7 +43472,7 @@ function Sheet({
   return /* @__PURE__ */ jsxRuntimeExports.jsx(
     "div",
     {
-      className: "fixed inset-0 z-50 flex items-center justify-center bg-[#0D1412]/55 p-3 print:hidden",
+      className: "fixed inset-0 z-50 flex items-center justify-center bg-[#0D1412]/55 p-3",
       onClick: onClose,
       children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
         "div",
@@ -43588,8 +43571,7 @@ function TrendChartsPanel({
 function ReorderPoView({
   store,
   money,
-  onChanged,
-  onPrintPo
+  onChanged
 }) {
   const suggestions = store.reorderSuggestions();
   const orders = store.purchaseOrders();
@@ -43752,44 +43734,31 @@ function ReorderPoView({
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[15px] font-bold text-ink", children: money(po.total_cost) })
         ] }),
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[12.5px] text-muted", children: po.items.map((it) => `${it.name} ×${it.quantity}`).join(", ") }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 flex-wrap pt-1", children: [
+        po.status === "ordered" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2 flex-wrap pt-1", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            SecondaryButton,
+            PrimaryButton,
             {
-              onClick: () => onPrintPo(po),
+              onClick: () => openReceiveSheet(po),
               className: "h-9 px-3 text-[12.5px]",
               children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Printer, { className: "w-3.5 h-3.5" }),
-                "Print PO"
+                /* @__PURE__ */ jsxRuntimeExports.jsx(CircleCheck, { className: "w-3.5 h-3.5" }),
+                "Receive order"
               ]
             }
           ),
-          po.status === "ordered" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsxs(
-              PrimaryButton,
-              {
-                onClick: () => openReceiveSheet(po),
-                className: "h-9 px-3 text-[12.5px]",
-                children: [
-                  /* @__PURE__ */ jsxRuntimeExports.jsx(CircleCheck, { className: "w-3.5 h-3.5" }),
-                  "Receive order"
-                ]
-              }
-            ),
-            /* @__PURE__ */ jsxRuntimeExports.jsx(
-              SecondaryButton,
-              {
-                tone: "danger",
-                onClick: () => {
-                  store.cancelPurchaseOrder(po.id);
-                  onChanged(`${po.po_no} cancelled`);
-                },
-                className: "h-9 px-3 text-[12.5px]",
-                children: "Cancel"
-              }
-            )
-          ] }) : null
-        ] })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(
+            SecondaryButton,
+            {
+              tone: "danger",
+              onClick: () => {
+                store.cancelPurchaseOrder(po.id);
+                onChanged(`${po.po_no} cancelled`);
+              },
+              className: "h-9 px-3 text-[12.5px]",
+              children: "Cancel"
+            }
+          )
+        ] }) : null
       ] }, po.id)) })
     ] }),
     receivingPo ? /* @__PURE__ */ jsxRuntimeExports.jsx(
@@ -44483,233 +44452,9 @@ function PWAInstallButton({
 function OfflineIndicator() {
   const isOnline = useOnlineStatus();
   if (isOnline) return null;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "fixed bottom-[74px] lg:bottom-4 left-4 z-40 rounded-full bg-warn text-white px-3 h-8 text-[12px] font-bold shadow-md inline-flex items-center gap-1.5 print:hidden", children: [
+  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "fixed bottom-[74px] lg:bottom-4 left-4 z-40 rounded-full bg-warn text-white px-3 h-8 text-[12px] font-bold shadow-md inline-flex items-center gap-1.5", children: [
     /* @__PURE__ */ jsxRuntimeExports.jsx(WifiOff, { className: "w-3.5 h-3.5" }),
     "Offline mode"
-  ] });
-}
-function PrintableViews({
-  target,
-  pharmacyName,
-  phone,
-  address,
-  money
-}) {
-  if (!target) return null;
-  if (target.kind === "receipt") {
-    const r = target.receipt;
-    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hidden print:block p-6 bg-white text-[#17211F] max-w-[420px] mx-auto font-sans", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-center border-b border-dashed border-[#8A9592] pb-3 mb-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-[20px] font-bold", children: pharmacyName }),
-        address ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[12px] text-[#5E6B68]", children: address }) : null,
-        phone ? /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-[12px] text-[#5E6B68]", children: phone }) : null
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex justify-between text-[12px] mb-1", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Receipt" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "font-bold", children: r.receipt_no })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex justify-between text-[12px] mb-1", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Date" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: formatReceiptDateTime(r.sold_at) })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex justify-between text-[12px] mb-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Payment" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-          r.payment_method,
-          r.customer_name ? ` (${r.customer_name})` : ""
-        ] })
-      ] }),
-      r.refunded ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-center border border-[#B42318] text-[#B42318] font-bold text-[12px] py-1 mb-3", children: [
-        "REFUNDED",
-        r.refund_reason ? ` — ${r.refund_reason}` : ""
-      ] }) : null,
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-[12px] border-t border-b border-dashed border-[#8A9592] py-2 mb-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-b border-[#E2E6E4] text-left", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-1.5 font-bold", children: "Item" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-1.5 font-bold text-center", children: "Qty" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-1.5 font-bold text-right", children: "Amount" })
-        ] }) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: r.items.map((it, idx) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("td", { className: "py-1", children: [
-            /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: it.name }),
-            /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[11px] text-[#5E6B68]", children: [
-              "@ ",
-              money(it.unit_price)
-            ] })
-          ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1 text-center align-top", children: it.quantity }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1 text-right align-top font-semibold", children: money(it.total) })
-        ] }, `${it.name}-${idx}`)) })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex flex-col gap-1 text-[13px] mb-4", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex justify-between", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Subtotal" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: money(r.subtotal) })
-        ] }),
-        r.discount > 0 ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex justify-between", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Discount" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-            "-",
-            money(r.discount)
-          ] })
-        ] }) : null,
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex justify-between font-bold text-[15px] border-t border-[#17211F] pt-1.5 mt-1", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: "Total" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: money(r.total) })
-        ] })
-      ] }),
-      r.note ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-[11.5px] text-[#5E6B68] mb-3", children: [
-        "Note: ",
-        r.note
-      ] }) : null,
-      /* @__PURE__ */ jsxRuntimeExports.jsx("p", { className: "text-center text-[12px] text-[#5E6B68] border-t border-dashed border-[#8A9592] pt-3", children: "Thank you for your patronage." })
-    ] });
-  }
-  if (target.kind === "po") {
-    const { po } = target;
-    return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hidden print:block p-8 bg-white text-[#17211F] max-w-[720px] mx-auto font-sans", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-b-2 border-[#0E6B5C] pb-3 mb-5 flex justify-between items-end", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-[22px] font-bold", children: pharmacyName }),
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-[13px] text-[#5E6B68]", children: [
-            "Purchase Order — ",
-            po.po_no
-          ] })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-right text-[12px] text-[#5E6B68]", children: [
-          address ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: address }) : null,
-          phone ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: phone }) : null,
-          /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-            "Created ",
-            formatDate(po.created_at.slice(0, 10))
-          ] })
-        ] })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex justify-between text-[13px] mb-5", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#5E6B68]", children: "Supplier: " }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { children: po.supplier })
-        ] }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[#5E6B68]", children: "Status: " }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "uppercase", children: po.status })
-        ] })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-[13px] border-collapse mb-6", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-b border-[#E2E6E4] text-left", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-2", children: "Medicine" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-2 text-center", children: "Order Qty" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-2 text-right", children: "Est. Unit Cost" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-2 text-right", children: "Line Total" })
-        ] }) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: po.items.map((it) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-b border-[#F1F4F3]", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-2", children: it.name }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-2 text-center", children: it.quantity }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-2 text-right", children: money(it.unit_cost) }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-2 text-right font-semibold", children: money(it.quantity * it.unit_cost) })
-        ] }, it.medicine_id)) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("tfoot", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-t-2 border-[#17211F]", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { colSpan: 3, className: "py-2 font-bold text-right", children: "Estimated Total" }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-2 font-bold text-right", children: money(po.total_cost) })
-        ] }) })
-      ] }),
-      po.note ? /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-[12.5px] text-[#5E6B68]", children: [
-        "Note: ",
-        po.note
-      ] }) : null
-    ] });
-  }
-  const { report, periodLabel } = target;
-  return /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "hidden print:block p-8 bg-white text-[#17211F] max-w-[760px] mx-auto font-sans", children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border-b-2 border-[#0E6B5C] pb-3 mb-5 flex justify-between items-end", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("h1", { className: "text-[22px] font-bold", children: pharmacyName }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("p", { className: "text-[13px] text-[#5E6B68]", children: [
-          "Sales & Profit Summary — ",
-          periodLabel
-        ] })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-right text-[12px] text-[#5E6B68]", children: [
-        address ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: address }) : null,
-        phone ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { children: phone }) : null,
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { children: [
-          "Printed ",
-          (/* @__PURE__ */ new Date()).toLocaleString()
-        ] })
-      ] })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-4 gap-3 mb-6", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border border-[#E2E6E4] rounded p-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-[#5E6B68] font-bold", children: "Revenue" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[17px] font-bold", children: money(report.revenue) })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border border-[#E2E6E4] rounded p-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-[#5E6B68] font-bold", children: "Cost of goods" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[17px] font-bold", children: money(report.cost) })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border border-[#E2E6E4] rounded p-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-[#5E6B68] font-bold", children: "Gross profit" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[17px] font-bold", children: money(report.profit) })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "border border-[#E2E6E4] rounded p-3", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "text-[11px] text-[#5E6B68] font-bold", children: "Margin" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[17px] font-bold", children: [
-          report.margin.toFixed(1),
-          "%"
-        ] })
-      ] })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "text-[12.5px] text-[#5E6B68] mb-5 flex gap-6", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-        "Receipts: ",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "text-[#17211F]", children: report.receipt_count })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-        "Units sold: ",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "text-[#17211F]", children: report.units_sold })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-        "Discounts: ",
-        /* @__PURE__ */ jsxRuntimeExports.jsx("strong", { className: "text-[#17211F]", children: money(report.discounts) })
-      ] }),
-      /* @__PURE__ */ jsxRuntimeExports.jsxs("span", { children: [
-        "Refunds: ",
-        /* @__PURE__ */ jsxRuntimeExports.jsxs("strong", { className: "text-[#17211F]", children: [
-          report.refund_count,
-          " (",
-          money(report.refund_total),
-          ")"
-        ] })
-      ] })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-[14px] font-bold mb-2", children: "Payment breakdown" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-[12.5px] mb-6 border-collapse", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-b border-[#E2E6E4] text-left", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-1.5", children: "Method" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-1.5 text-center", children: "Receipts" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-1.5 text-right", children: "Total" })
-      ] }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: report.by_payment.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("tr", { children: /* @__PURE__ */ jsxRuntimeExports.jsx("td", { colSpan: 3, className: "py-2 text-[#5E6B68]", children: "No sales in this period" }) }) : report.by_payment.map((p) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-b border-[#F1F4F3]", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1.5", children: p.method }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1.5 text-center", children: p.count }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1.5 text-right font-semibold", children: money(p.total) })
-      ] }, p.method)) })
-    ] }),
-    /* @__PURE__ */ jsxRuntimeExports.jsx("h2", { className: "text-[14px] font-bold mb-2", children: "Top medicines by profit" }),
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("table", { className: "w-full text-[12.5px] border-collapse", children: [
-      /* @__PURE__ */ jsxRuntimeExports.jsx("thead", { children: /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-b border-[#E2E6E4] text-left", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-1.5", children: "Medicine" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-1.5 text-center", children: "Qty sold" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-1.5 text-right", children: "Revenue" }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("th", { className: "py-1.5 text-right", children: "Profit" })
-      ] }) }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx("tbody", { children: report.top_medicines.length === 0 ? /* @__PURE__ */ jsxRuntimeExports.jsx("tr", { children: /* @__PURE__ */ jsxRuntimeExports.jsx("td", { colSpan: 4, className: "py-2 text-[#5E6B68]", children: "No sales in this period" }) }) : report.top_medicines.map((m) => /* @__PURE__ */ jsxRuntimeExports.jsxs("tr", { className: "border-b border-[#F1F4F3]", children: [
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1.5", children: m.name }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1.5 text-center", children: m.quantity }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1.5 text-right", children: money(m.revenue) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx("td", { className: "py-1.5 text-right font-semibold", children: money(m.profit) })
-      ] }, m.name)) })
-    ] })
   ] });
 }
 function filterInt(val) {
@@ -45735,7 +45480,6 @@ function ReceiptSheet({
   store,
   money,
   onClose,
-  onPrint,
   onRequestRefund,
   onRefunded
 }) {
@@ -45786,11 +45530,7 @@ function ReceiptSheet({
               "Refund"
             ]
           }
-        ) : null,
-        /* @__PURE__ */ jsxRuntimeExports.jsxs(PrimaryButton, { onClick: onPrint, className: "flex-1", children: [
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Printer, { className: "w-4 h-4" }),
-          "Print"
-        ] })
+        ) : null
       ] }),
       children: [
         receipt.refunded ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "rounded-[10px] bg-danger-soft text-danger px-3 py-2 text-[13px] font-bold", children: [
@@ -45888,7 +45628,6 @@ function App() {
   const [cart, setCart] = reactExports.useState([]);
   const [modal, setModal] = reactExports.useState({ type: "none" });
   const [toast, setToast] = reactExports.useState(null);
-  const [printTarget, setPrintTarget] = reactExports.useState(null);
   const toastTimerRef = reactExports.useRef(null);
   const backupInputRef = reactExports.useRef(null);
   const [pinUnlocked, setPinUnlocked] = reactExports.useState(false);
@@ -45986,12 +45725,6 @@ function App() {
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
     [cart]
   );
-  const triggerPrint = (target) => {
-    setPrintTarget(target);
-    window.setTimeout(() => {
-      window.print();
-    }, 80);
-  };
   const openInventory = (filter = "all") => {
     setInventoryFilter(filter);
     setStockView("medicines");
@@ -46669,8 +46402,7 @@ function App() {
           onChanged: (msg) => {
             refresh();
             notify(msg);
-          },
-          onPrintPo: (po) => triggerPrint({ kind: "po", po })
+          }
         }
       ) : /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex flex-wrap gap-2", children: logChips.map((c2) => {
@@ -46795,34 +46527,17 @@ function App() {
             }
           )
         ] }),
-        salesView === "receipts" || salesView === "reports" ? /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "flex items-center gap-2", children: [
-          salesView === "reports" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            SecondaryButton,
-            {
-              onClick: () => triggerPrint({
-                kind: "report",
-                report: profitReport,
-                periodLabel: PERIOD_LABELS[reportPeriod]
-              }),
-              className: "h-9 px-3 text-[13px]",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(Printer, { className: "w-3.5 h-3.5" }),
-                "Print summary"
-              ]
-            }
-          ) : null,
-          /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            SecondaryButton,
-            {
-              onClick: () => handleExportCsv("sales"),
-              className: "h-9 px-3 text-[13px]",
-              children: [
-                /* @__PURE__ */ jsxRuntimeExports.jsx(FileSpreadsheet, { className: "w-3.5 h-3.5" }),
-                "Export CSV"
-              ]
-            }
-          )
-        ] }) : null
+        salesView === "receipts" || salesView === "reports" ? /* @__PURE__ */ jsxRuntimeExports.jsx("div", { className: "flex items-center gap-2", children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
+          SecondaryButton,
+          {
+            onClick: () => handleExportCsv("sales"),
+            className: "h-9 px-3 text-[13px]",
+            children: [
+              /* @__PURE__ */ jsxRuntimeExports.jsx(FileSpreadsheet, { className: "w-3.5 h-3.5" }),
+              "Export CSV"
+            ]
+          }
+        ) }) : null
       ] }),
       salesView === "receipts" ? /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "grid grid-cols-2 lg:grid-cols-3 gap-3", children: [
@@ -47058,7 +46773,7 @@ function App() {
             placeholder: "GHS"
           }
         ) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Labeled, { label: "Phone (shown on printed receipts)", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Labeled, { label: "Phone", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
           Field,
           {
             value: settingsPhone,
@@ -47066,7 +46781,7 @@ function App() {
             placeholder: "e.g. +233 24 000 0000"
           }
         ) }),
-        /* @__PURE__ */ jsxRuntimeExports.jsx(Labeled, { label: "Address (shown on printed receipts)", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
+        /* @__PURE__ */ jsxRuntimeExports.jsx(Labeled, { label: "Address", children: /* @__PURE__ */ jsxRuntimeExports.jsx(
           Field,
           {
             value: settingsAddress,
@@ -47258,7 +46973,7 @@ function App() {
   const modalMed = "id" in modal && modal.id !== null ? store.get(modal.id) : null;
   const modalReceipt = modal.type === "receipt" ? store.getReceipt(modal.id) : null;
   return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "h-full w-full flex bg-bg print:hidden overflow-hidden", children: [
+    /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "h-full w-full flex bg-bg overflow-hidden", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsxs("aside", { className: "hidden lg:flex w-[252px] shrink-0 flex-col bg-surface border-r border-line", children: [
         /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "h-[72px] bg-primary px-5 flex flex-col justify-center shrink-0", children: [
           /* @__PURE__ */ jsxRuntimeExports.jsx("span", { className: "text-[17px] font-bold text-white truncate", children: store.setting("pharmacy_name") }),
@@ -47459,7 +47174,6 @@ function App() {
         store,
         money,
         onClose: () => setModal({ type: "none" }),
-        onPrint: () => triggerPrint({ kind: "receipt", receipt: modalReceipt }),
         onRequestRefund: () => {
           if (!store.hasPin() || pinUnlocked) return true;
           setPinPrompt({
@@ -47488,17 +47202,7 @@ function App() {
         onUnlocked: pinPrompt.onSuccess
       }
     ) : null,
-    /* @__PURE__ */ jsxRuntimeExports.jsx(OfflineIndicator, {}),
-    /* @__PURE__ */ jsxRuntimeExports.jsx(
-      PrintableViews,
-      {
-        target: printTarget,
-        pharmacyName: store.setting("pharmacy_name"),
-        phone: store.setting("phone"),
-        address: store.setting("address"),
-        money
-      }
-    )
+    /* @__PURE__ */ jsxRuntimeExports.jsx(OfflineIndicator, {})
   ] });
 }
 clientExports.createRoot(document.getElementById("root")).render(

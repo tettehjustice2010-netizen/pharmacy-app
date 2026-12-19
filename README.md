@@ -5,10 +5,9 @@ An offline-first pharmacy management app for small pharmacies to track medicines
 ## Download the Android App (`.apk`) from GitHub
 
 1. Push this repository to GitHub (branch `main`).
-2. Open your repository's **Actions** tab and select **Build Android APK**.
-3. Wait for the workflow to finish (or click **Run workflow** to trigger manually).
-4. Scroll to **Artifacts** and download **Pharmacy-Manager-APK**.
-5. Unzip it to get `Pharmacy-Manager.apk`, transfer/open it on your Android phone, and install it.
+2. Open your repository's **Actions** tab and wait for **Build Android APK** to finish (or click **Run workflow** to trigger manually).
+3. Go to the **Releases** tab and download **`Pharmacy-Manager-v3.1.0.apk`** directly (also available under the workflow's **Artifacts**).
+4. Open the `.apk` on your Android phone to install it.
 
 ## Optional: Publish Web / PWA from GitHub Pages
 

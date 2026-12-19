@@ -10,7 +10,6 @@ import {
   LockOpen,
   Package,
   Plus,
-  Printer,
   Receipt as ReceiptIcon,
   Settings,
   ShoppingCart,
@@ -25,7 +24,6 @@ import {
   TrendChartsPanel,
 } from './components/OperationsViews';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAWidgets';
-import { PrintableViews, type PrintTarget } from './components/PrintableViews';
 import {
   AdjustStockSheet,
   CheckoutSheet,
@@ -117,7 +115,6 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [modal, setModal] = useState<ActiveModal>({ type: 'none' });
   const [toast, setToast] = useState<string | null>(null);
-  const [printTarget, setPrintTarget] = useState<PrintTarget>(null);
   const toastTimerRef = useRef<number | null>(null);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -247,13 +244,6 @@ export default function App() {
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
     [cart]
   );
-
-  const triggerPrint = (target: PrintTarget) => {
-    setPrintTarget(target);
-    window.setTimeout(() => {
-      window.print();
-    }, 80);
-  };
 
   const openInventory = (filter: InventoryFilter = 'all') => {
     setInventoryFilter(filter);
@@ -1005,7 +995,6 @@ export default function App() {
               refresh();
               notify(msg);
             }}
-            onPrintPo={(po) => triggerPrint({ kind: 'po', po })}
           />
         ) : (
           <>
@@ -1144,21 +1133,6 @@ export default function App() {
 
           {(salesView === 'receipts' || salesView === 'reports') ? (
             <div className="flex items-center gap-2">
-              {salesView === 'reports' ? (
-                <SecondaryButton
-                  onClick={() =>
-                    triggerPrint({
-                      kind: 'report',
-                      report: profitReport,
-                      periodLabel: PERIOD_LABELS[reportPeriod],
-                    })
-                  }
-                  className="h-9 px-3 text-[13px]"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  Print summary
-                </SecondaryButton>
-              ) : null}
               <SecondaryButton
                 onClick={() => handleExportCsv('sales')}
                 className="h-9 px-3 text-[13px]"
@@ -1443,14 +1417,14 @@ export default function App() {
               placeholder="GHS"
             />
           </Labeled>
-          <Labeled label="Phone (shown on printed receipts)">
+          <Labeled label="Phone">
             <Field
               value={settingsPhone}
               onChange={setSettingsPhone}
               placeholder="e.g. +233 24 000 0000"
             />
           </Labeled>
-          <Labeled label="Address (shown on printed receipts)">
+          <Labeled label="Address">
             <Field
               value={settingsAddress}
               onChange={setSettingsAddress}
@@ -1658,7 +1632,7 @@ export default function App() {
 
   return (
     <>
-      <div className="h-full w-full flex bg-bg print:hidden overflow-hidden">
+      <div className="h-full w-full flex bg-bg overflow-hidden">
         {/* Desktop sidebar navigation */}
         <aside className="hidden lg:flex w-[252px] shrink-0 flex-col bg-surface border-r border-line">
           <div className="h-[72px] bg-primary px-5 flex flex-col justify-center shrink-0">
@@ -1885,7 +1859,6 @@ export default function App() {
           store={store}
           money={money}
           onClose={() => setModal({ type: 'none' })}
-          onPrint={() => triggerPrint({ kind: 'receipt', receipt: modalReceipt })}
           onRequestRefund={() => {
             if (!store.hasPin() || pinUnlocked) return true;
             setPinPrompt({
@@ -1916,14 +1889,6 @@ export default function App() {
       ) : null}
 
       <OfflineIndicator />
-
-      <PrintableViews
-        target={printTarget}
-        pharmacyName={store.setting('pharmacy_name')}
-        phone={store.setting('phone')}
-        address={store.setting('address')}
-        money={money}
-      />
     </>
   );
 }

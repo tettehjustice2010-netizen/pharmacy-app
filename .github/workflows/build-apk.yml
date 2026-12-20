@@ -40,14 +40,25 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
       - name: Ensure Android SDK 35
         run: |
-          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          set -e
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "Using ANDROID_HOME=$SDK_ROOT"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/cmdline-tools/latest/bin:$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "platform-tools" >/dev/null
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+            "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          else
+            echo "Warning: sdkmanager not found at $SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
 
       - name: Install dependencies
         run: npm install --no-audit --no-fund
@@ -57,16 +68,21 @@ jobs:
 
       - name: Sync assets to Android project
         run: |
-          if [ ! -d android ]; then
+          set -e
+          if [ ! -f android/app/build.gradle ]; then
+            rm -rf android
             npx cap add android
           fi
           npx cap sync android
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > android/local.properties
 
       - name: Build debug APK
         working-directory: android
         run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          set -e
+          java -version
+          gradle --version
+          gradle assembleDebug --no-daemon --stacktrace
 
       - name: Package versioned APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk "${{ steps.meta.outputs.apk }}"

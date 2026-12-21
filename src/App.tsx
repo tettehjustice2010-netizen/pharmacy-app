@@ -2,18 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   ClipboardList,
-  Download,
   FileSpreadsheet,
   History,
   LayoutDashboard,
   Lock,
   LockOpen,
+  LogOut,
   Package,
   Plus,
   Receipt as ReceiptIcon,
   Settings,
   ShoppingCart,
-  Upload,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -24,6 +23,15 @@ import {
   TrendChartsPanel,
 } from './components/OperationsViews';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAWidgets';
+import {
+  ApprovalSheet,
+  AuditLogCard,
+  BackupsCard,
+  LoginScreen,
+  StaffAccountsCard,
+} from './components/StaffViews';
+import { ensureDailySnapshot } from './lib/snapshots';
+import type { Action } from './lib/security';
 import {
   AdjustStockSheet,
   CheckoutSheet,
@@ -37,7 +45,6 @@ import {
 } from './components/Sheets';
 import {
   Card,
-  DangerButton,
   Divider,
   Field,
   Labeled,
@@ -61,7 +68,6 @@ import {
   type Medicine,
   type MedicineStatus,
   type PaymentMethod,
-  type PersistedState,
   type Receipt,
   type ReportPeriod,
   type StockLogType,
@@ -116,7 +122,6 @@ export default function App() {
   const [modal, setModal] = useState<ActiveModal>({ type: 'none' });
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const backupInputRef = useRef<HTMLInputElement | null>(null);
 
   // Local PIN session unlock state
   const [pinUnlocked, setPinUnlocked] = useState(false);
@@ -125,17 +130,15 @@ export default function App() {
     subtitle: string;
     onSuccess: () => void;
   } | null>(null);
+  const [approvalPrompt, setApprovalPrompt] = useState<{
+    action: Action;
+    label: string;
+    onApproved: () => void;
+  } | null>(null);
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [pinMessage, setPinMessage] = useState<{ tone: 'ok' | 'danger'; text: string } | null>(null);
 
-  // Pending backup restore preview
-  const [pendingRestore, setPendingRestore] = useState<{
-    state: PersistedState;
-    exportedAt: string;
-    counts: { medicines: number; receipts: number; logs: number };
-  } | null>(null);
-  const [backupError, setBackupError] = useState('');
 
   // Settings form state
   const [settingsName, setSettingsName] = useState(() => store.setting('pharmacy_name'));
@@ -148,6 +151,13 @@ export default function App() {
   const [settingsExpiryDays, setSettingsExpiryDays] = useState(() =>
     String(store.intSetting('expiry_days'))
   );
+  const [settingsDiscountLimit, setSettingsDiscountLimit] = useState(() =>
+    String(store.intSetting('discount_limit_pct'))
+  );
+  const [settingsAutoLock, setSettingsAutoLock] = useState(() =>
+    String(store.intSetting('auto_lock_minutes'))
+  );
+  const [settingsFooter, setSettingsFooter] = useState(() => store.setting('receipt_footer'));
   const [settingsError, setSettingsError] = useState('');
 
   useEffect(() => {
@@ -173,9 +183,30 @@ export default function App() {
     }, 2800);
   }, []);
 
+  /**
+   * Run `action` if the signed-in person may do `perm`; otherwise ask an Admin/Manager to approve.
+   * Without staff accounts, the old single shared PIN still protects the most sensitive areas.
+   */
   const guardProtected = useCallback(
-    (action: () => void, label = 'this action') => {
-      if (!store.hasPin() || pinUnlocked) {
+    (action: () => void, label = 'this action', perm: Action = 'edit_settings') => {
+      if (store.staffMode()) {
+        if (store.can(perm)) {
+          action();
+          return;
+        }
+        setApprovalPrompt({
+          action: perm,
+          label,
+          onApproved: () => {
+            setApprovalPrompt(null);
+            setRevision((r) => r + 1);
+            action();
+          },
+        });
+        return;
+      }
+      const legacyProtected: Action[] = ['edit_settings', 'refund', 'delete_medicine', 'manage_cash', 'restore_backup', 'manage_users'];
+      if (!store.hasPin() || pinUnlocked || !legacyProtected.includes(perm)) {
         action();
         return;
       }
@@ -201,6 +232,68 @@ export default function App() {
       })}`,
     [currency]
   );
+
+  const staffMode = store.staffMode();
+  const currentUser = useMemo(() => store.currentUser(), [store, revision]);
+  const locked = staffMode && !currentUser;
+  const canSeeProfit = store.can('view_reports');
+
+  // Daily automatic on-device backup: once on open, refreshed whenever the app is hidden or closed.
+  useEffect(() => {
+    const snap = (refresh: boolean) =>
+      ensureDailySnapshot(() => store.exportBackupJson(), () => store.counts(), refresh).catch(() => null);
+    void snap(false);
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') void snap(true);
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, [store]);
+
+  const lockNow = useCallback(
+    (reason: 'manual' | 'auto' = 'manual') => {
+      store.logout(reason);
+      setModal({ type: 'none' });
+      setApprovalPrompt(null);
+      setPinPrompt(null);
+      setTab('home');
+      setStockView('medicines');
+      setSalesView('receipts');
+      setCart([]);
+      setRevision((r) => r + 1);
+    },
+    [store]
+  );
+
+  // Auto-lock after the configured idle time when staff accounts are on.
+  const autoLockMinutes = store.intSetting('auto_lock_minutes');
+  useEffect(() => {
+    if (!staffMode || !currentUser || autoLockMinutes <= 0) return;
+    let last = Date.now();
+    const bump = () => {
+      last = Date.now();
+    };
+    const events = ['pointerdown', 'keydown', 'touchstart', 'wheel'];
+    events.forEach((e) => window.addEventListener(e, bump, { passive: true }));
+    const check = () => {
+      if (Date.now() - last >= autoLockMinutes * 60_000) lockNow('auto');
+    };
+    const timer = window.setInterval(check, 15_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') check();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      events.forEach((e) => window.removeEventListener(e, bump));
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [staffMode, currentUser, autoLockMinutes, lockNow]);
+
+  // One-off approvals end when the approved sheet closes or the person leaves the approved screen.
+  useEffect(() => {
+    if (modal.type === 'none' && tab !== 'settings') store.clearApproval();
+  }, [modal.type, tab, store]);
 
   const summary = useMemo(() => store.summary(), [store, revision]);
   const alerts = useMemo(() => store.alerts(), [store, revision]);
@@ -301,13 +394,22 @@ export default function App() {
     setSettingsAddress(store.setting('address'));
     setSettingsLowStock(String(store.intSetting('low_stock')));
     setSettingsExpiryDays(String(store.intSetting('expiry_days')));
+    setSettingsDiscountLimit(String(store.intSetting('discount_limit_pct')));
+    setSettingsAutoLock(String(store.intSetting('auto_lock_minutes')));
+    setSettingsFooter(store.setting('receipt_footer'));
     setSettingsError('');
-    setBackupError('');
     setPinMessage(null);
   };
 
   const handleGoTab = (target: Tab) => {
+    if (target !== tab) store.clearApproval();
     if (target === 'settings') {
+      if (store.staffMode()) {
+        // Everyone can open Settings (staff accounts, backups); protected parts check permissions.
+        syncSettingsInputs();
+        setTab('settings');
+        return;
+      }
       guardProtected(() => {
         syncSettingsInputs();
         setTab('settings');
@@ -326,6 +428,9 @@ export default function App() {
         address: settingsAddress,
         low_stock: settingsLowStock,
         expiry_days: settingsExpiryDays,
+        discount_limit_pct: settingsDiscountLimit,
+        auto_lock_minutes: settingsAutoLock,
+        receipt_footer: settingsFooter,
       });
       setSettingsError('');
       notify('Settings saved');
@@ -364,40 +469,11 @@ export default function App() {
     notify('PIN lock disabled');
   };
 
-  const handleExportBackup = () => {
-    triggerDownload(
-      `pharmacy-backup-${todayIso()}.json`,
-      store.exportBackupJson(),
-      'application/json'
-    );
-    notify('JSON backup downloaded');
-  };
-
-  const handlePickBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setBackupError('');
-    try {
-      const text = await file.text();
-      setPendingRestore(store.parseBackupJson(text));
-    } catch (err) {
-      setPendingRestore(null);
-      setBackupError(err instanceof Error ? err.message : 'Unable to read backup file');
-    }
-  };
-
-  const handleConfirmRestore = () => {
-    if (!pendingRestore) return;
-    store.restoreState(pendingRestore.state);
-    setPendingRestore(null);
-    setCart([]);
-    syncSettingsInputs();
-    refresh();
-    notify('Backup restored');
-  };
-
   const handleExportCsv = (kind: 'medicines' | 'sales' | 'logs') => {
+    if (!store.can('export_data')) {
+      guardProtected(() => handleExportCsv(kind), 'this export', 'export_data');
+      return;
+    }
     const stamp = todayIso();
     if (kind === 'medicines') {
       triggerDownload(`medicines-${stamp}.csv`, store.exportMedicinesCsv(), 'text/csv;charset=utf-8');
@@ -489,7 +565,7 @@ export default function App() {
           >
             {money(r.total)}
           </div>
-          {!r.refunded ? (
+          {!r.refunded && canSeeProfit ? (
             <div className="text-[11px] font-bold text-ok">+{money(r.profit)}</div>
           ) : null}
         </div>
@@ -516,7 +592,7 @@ export default function App() {
             <p className="text-[14px] text-muted">{introLine}</p>
           </div>
           <div className="hidden lg:flex items-center gap-2.5">
-            <SecondaryButton onClick={() => setModal({ type: 'form', id: null })}>
+            <SecondaryButton onClick={() => guardProtected(() => setModal({ type: 'form', id: null }), 'adding a medicine', 'create_medicine')}>
               <Plus className="w-4 h-4" />
               Add medicine
             </SecondaryButton>
@@ -539,6 +615,7 @@ export default function App() {
               {money(summary.week_total)} this week
             </span>
           </div>
+          {canSeeProfit ? (
           <div className="sm:border-l sm:border-white/20 sm:pl-5 pt-3 sm:pt-0 border-t sm:border-t-0 border-white/20 flex flex-col gap-0.5">
             <span className="text-[12.5px] font-bold text-white/80">Today&apos;s profit</span>
             <span className="text-[22px] font-bold text-white leading-tight">
@@ -548,6 +625,7 @@ export default function App() {
               {todayMargin.toFixed(1)}% margin · {money(summary.month_profit)} this month
             </span>
           </div>
+          ) : null}
         </div>
 
         {/* Stat grid */}
@@ -563,10 +641,12 @@ export default function App() {
           </Card>
 
           <Card
-            onClick={() => {
-              setStockView('reorder');
-              setTab('stock');
-            }}
+            onClick={() =>
+              guardProtected(() => {
+                setStockView('reorder');
+                setTab('stock');
+              }, 'purchase orders', 'manage_purchase_orders')
+            }
             className="p-3.5 flex flex-col gap-1"
           >
             <span className="text-[12px] font-bold text-muted">Low stock / POs</span>
@@ -621,7 +701,7 @@ export default function App() {
             <ShoppingCart className="w-4 h-4" />
             {cartCount > 0 ? `Cart (${cartCount})` : 'New sale'}
           </PrimaryButton>
-          <SecondaryButton onClick={() => setModal({ type: 'form', id: null })}>
+          <SecondaryButton onClick={() => guardProtected(() => setModal({ type: 'form', id: null }), 'adding a medicine', 'create_medicine')}>
             <Plus className="w-4 h-4" />
             Add medicine
           </SecondaryButton>
@@ -740,7 +820,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setStockView('reorder')}
+              onClick={() => guardProtected(() => setStockView('reorder'), 'purchase orders', 'manage_purchase_orders')}
               className={`h-8 px-3 rounded-[7px] text-[13px] font-bold flex items-center gap-1.5 cursor-pointer ${
                 stockView === 'reorder' ? 'bg-primary text-white' : 'text-muted hover:text-ink'
               }`}
@@ -785,7 +865,7 @@ export default function App() {
                 />
               </div>
               <PrimaryButton
-                onClick={() => setModal({ type: 'form', id: null })}
+                onClick={() => guardProtected(() => setModal({ type: 'form', id: null }), 'adding a medicine', 'create_medicine')}
                 className="shrink-0"
               >
                 <Plus className="w-4 h-4" />
@@ -1101,7 +1181,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setSalesView('reports')}
+              onClick={() => guardProtected(() => setSalesView('reports'), 'profit reports', 'view_reports')}
               className={`h-8 px-3 rounded-[7px] text-[12.5px] font-bold flex items-center gap-1.5 cursor-pointer ${
                 salesView === 'reports' ? 'bg-primary text-white' : 'text-muted hover:text-ink'
               }`}
@@ -1121,7 +1201,7 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => setSalesView('cash')}
+              onClick={() => guardProtected(() => setSalesView('cash'), 'cash and expenses', 'manage_cash')}
               className={`h-8 px-3 rounded-[7px] text-[12.5px] font-bold flex items-center gap-1.5 cursor-pointer ${
                 salesView === 'cash' ? 'bg-primary text-white' : 'text-muted hover:text-ink'
               }`}
@@ -1378,6 +1458,7 @@ export default function App() {
           <CreditLedgerView
             store={store}
             money={money}
+            guardProtectedAction={(action) => guardProtected(action, 'recording a repayment', 'record_credit_payment')}
             onChanged={(msg) => {
               refresh();
               notify(msg);
@@ -1387,7 +1468,7 @@ export default function App() {
           <CashAndExpensesView
             store={store}
             money={money}
-            guardProtectedAction={(action) => guardProtected(action, 'cash close / expense edit')}
+            guardProtectedAction={(action) => guardProtected(action, 'cash close / expense edit', 'manage_cash')}
             onChanged={(msg) => {
               refresh();
               notify(msg);
@@ -1400,6 +1481,36 @@ export default function App() {
 
   const renderSettings = () => (
     <div className="flex flex-col gap-4 pb-6 max-w-[820px]">
+      {staffMode && currentUser ? (
+        <Card className="p-4 flex items-center justify-between gap-3">
+          <div>
+            <div className="text-[14.5px] font-bold text-ink">Signed in as {currentUser.name}</div>
+            <div className="text-[12.5px] text-muted">
+              {currentUser.role} · locks after {autoLockMinutes > 0 ? `${autoLockMinutes} idle minute${autoLockMinutes !== 1 ? 's' : ''}` : 'never (auto-lock off)'}
+            </div>
+          </div>
+          <SecondaryButton tone="muted" onClick={() => lockNow('manual')} className="h-9 px-3 text-[12.5px] shrink-0">
+            <LogOut className="w-3.5 h-3.5" />
+            Lock / switch person
+          </SecondaryButton>
+        </Card>
+      ) : null}
+
+      {!store.can('edit_settings') ? (
+        <Card className="p-4 flex items-center justify-between gap-3">
+          <div>
+            <div className="text-[14.5px] font-bold text-ink">Pharmacy settings are locked</div>
+            <div className="text-[12.5px] text-muted">Only an Admin can change pharmacy details and rules.</div>
+          </div>
+          <SecondaryButton
+            onClick={() => guardProtected(() => syncSettingsInputs(), 'changing settings', 'edit_settings')}
+            className="h-9 px-3 text-[12.5px] shrink-0"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            Ask an Admin
+          </SecondaryButton>
+        </Card>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
         <Card className="p-4 flex flex-col gap-3.5">
           <h3 className="text-[16px] font-bold text-ink">Pharmacy details</h3>
@@ -1452,6 +1563,28 @@ export default function App() {
             </Labeled>
           </Card>
 
+          <Card className="p-4 flex flex-col gap-3.5">
+            <h3 className="text-[16px] font-bold text-ink">Sales &amp; security</h3>
+            <Labeled label="Largest discount without Admin approval (%)">
+              <Field
+                value={settingsDiscountLimit}
+                onChange={(v) => setSettingsDiscountLimit(v.replace(/[^0-9]/g, '').slice(0, 3))}
+                inputMode="numeric"
+              />
+            </Labeled>
+            <Labeled label="Lock the app after idle minutes (0 = never)">
+              <Field
+                value={settingsAutoLock}
+                onChange={(v) => setSettingsAutoLock(v.replace(/[^0-9]/g, '').slice(0, 3))}
+                inputMode="numeric"
+              />
+            </Labeled>
+            <Labeled label="Receipt footer (WhatsApp receipts)">
+              <Field value={settingsFooter} onChange={setSettingsFooter} placeholder="Thank you. Get well soon!" />
+            </Labeled>
+            <p className="text-[12px] text-faint">Discount and auto-lock rules apply once staff accounts are on.</p>
+          </Card>
+
           {settingsError ? (
             <p className="text-[13.5px] text-danger">{settingsError}</p>
           ) : null}
@@ -1459,8 +1592,19 @@ export default function App() {
           <PrimaryButton onClick={handleSaveSettings}>Save settings</PrimaryButton>
         </div>
       </div>
+      )}
 
-      {/* Local PIN Lock */}
+      <StaffAccountsCard
+        store={store}
+        onChanged={(msg) => {
+          refresh();
+          notify(msg);
+        }}
+      />
+
+      {!staffMode ? (
+        <>
+      {/* Legacy single shared PIN (used until staff accounts are set up) */}
       <Card className="p-4 flex flex-col gap-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
@@ -1537,67 +1681,21 @@ export default function App() {
         ) : null}
       </Card>
 
-      {/* Backup & Restore */}
-      <Card className="p-4 flex flex-col gap-3">
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div>
-            <h3 className="text-[16px] font-bold text-ink">Backup, restore &amp; exports</h3>
-            <p className="text-[13px] text-muted mt-0.5">
-              Save a full offline JSON backup of your medicines, batches, receipts, credit ledger,
-              purchase orders, expenses and settings.
-            </p>
-          </div>
-          <PWAInstallButton />
-        </div>
+        </>
+      ) : null}
 
-        <input
-          ref={backupInputRef}
-          type="file"
-          accept=".json,application/json"
-          onChange={handlePickBackupFile}
-          className="hidden"
-        />
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <PrimaryButton onClick={handleExportBackup}>
-            <Download className="w-4 h-4" />
-            Export JSON backup
-          </PrimaryButton>
-          <SecondaryButton onClick={() => backupInputRef.current?.click()}>
-            <Upload className="w-4 h-4" />
-            Restore from JSON
-          </SecondaryButton>
-        </div>
-
-        {backupError ? (
-          <p className="text-[13px] text-danger font-bold">{backupError}</p>
-        ) : null}
-
-        {pendingRestore ? (
-          <div className="rounded-[12px] border border-warn/40 bg-warn-soft/50 p-3.5 flex flex-col gap-2.5">
-            <div className="text-[13.5px] text-ink">
-              <strong>Restore backup from {pendingRestore.exportedAt}?</strong> Replacing
-              current browser data with {pendingRestore.counts.medicines} medicines,{' '}
-              {pendingRestore.counts.receipts} receipts and {pendingRestore.counts.logs}{' '}
-              stock log entries.
-            </div>
-            <div className="flex gap-2">
-              <SecondaryButton
-                tone="muted"
-                onClick={() => setPendingRestore(null)}
-                className="flex-1"
-              >
-                Cancel
-              </SecondaryButton>
-              <DangerButton onClick={handleConfirmRestore} className="flex-1">
-                Replace &amp; restore
-              </DangerButton>
-            </div>
-          </div>
-        ) : null}
-
-        <Divider />
-
+      <BackupsCard
+        store={store}
+        revision={revision}
+        notify={notify}
+        extra={<PWAInstallButton />}
+        onRestored={() => {
+          setCart([]);
+          syncSettingsInputs();
+          refresh();
+          notify('Backup restored');
+        }}
+      >
         <div className="flex flex-col gap-2">
           <span className="text-[12.5px] font-bold text-muted">Spreadsheet exports (CSV)</span>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1615,7 +1713,9 @@ export default function App() {
             </SecondaryButton>
           </div>
         </div>
-      </Card>
+      </BackupsCard>
+
+      {store.can('view_audit_log') ? <AuditLogCard store={store} revision={revision} /> : null}
 
       <Card className="p-4 flex flex-col gap-1.5">
         <h3 className="text-[16px] font-bold text-ink">About</h3>
@@ -1629,6 +1729,22 @@ export default function App() {
 
   const modalMed = 'id' in modal && modal.id !== null ? store.get(modal.id) : null;
   const modalReceipt = modal.type === 'receipt' ? store.getReceipt(modal.id) : null;
+
+  if (locked) {
+    return (
+      <>
+        <LoginScreen
+          store={store}
+          onLoggedIn={(user) => {
+            setTab('home');
+            refresh();
+            notify(`Welcome, ${user.name}`);
+          }}
+        />
+        <OfflineIndicator />
+      </>
+    );
+  }
 
   return (
     <>
@@ -1669,7 +1785,7 @@ export default function App() {
                 >
                   <Icon className="w-[18px] h-[18px]" />
                   <span className="flex-1 text-left">{label}</span>
-                  {target === 'settings' && store.hasPin() && !pinUnlocked ? (
+                  {target === 'settings' && !staffMode && store.hasPin() && !pinUnlocked ? (
                     <Lock className="w-3.5 h-3.5 text-faint" />
                   ) : null}
                 </button>
@@ -1677,15 +1793,33 @@ export default function App() {
             })}
           </nav>
 
-          <div className="p-3.5 border-t border-line">
+          <div className="p-3.5 border-t border-line flex flex-col gap-2.5">
+            {staffMode && currentUser ? (
+              <div className="rounded-[12px] border border-line p-2.5 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[13px] font-bold text-ink truncate">{currentUser.name}</div>
+                  <div className="text-[11px] text-muted">{currentUser.role}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => lockNow('manual')}
+                  className="h-8 px-2.5 rounded-[8px] bg-bg text-[12px] font-bold text-ink inline-flex items-center gap-1 cursor-pointer hover:bg-line"
+                  aria-label="Lock and switch person"
+                >
+                  <Lock className="w-3.5 h-3.5" /> Lock
+                </button>
+              </div>
+            ) : null}
             <div className="rounded-[12px] bg-bg p-3 flex flex-col gap-0.5">
               <span className="text-[11.5px] font-bold text-muted">Today</span>
               <span className="text-[16px] font-bold text-ink">
                 {money(summary.today_total)}
               </span>
-              <span className="text-[11.5px] font-bold text-ok">
-                Profit {money(summary.today_profit)}
-              </span>
+              {canSeeProfit ? (
+                <span className="text-[11.5px] font-bold text-ok">
+                  Profit {money(summary.today_profit)}
+                </span>
+              ) : null}
             </div>
           </div>
         </aside>
@@ -1703,6 +1837,17 @@ export default function App() {
             </div>
             <div className="lg:hidden flex items-center gap-2 shrink-0">
               <PWAInstallButton compact />
+              {staffMode && currentUser ? (
+                <button
+                  type="button"
+                  onClick={() => lockNow('manual')}
+                  className="h-9 px-2.5 rounded-[9px] bg-white/15 text-white text-[12.5px] font-bold flex items-center gap-1.5 cursor-pointer max-w-[120px]"
+                  aria-label={`Lock (signed in as ${currentUser.name})`}
+                >
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{currentUser.name}</span>
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={() => setModal({ type: 'checkout' })}
@@ -1772,11 +1917,17 @@ export default function App() {
           store={store}
           money={money}
           onClose={() => setModal({ type: 'none' })}
-          onRestock={() => setModal({ type: 'restock', id: modalMed.id })}
-          onAdjust={() => setModal({ type: 'adjust', id: modalMed.id })}
-          onEdit={() => setModal({ type: 'form', id: modalMed.id })}
+          onRestock={() =>
+            guardProtected(() => setModal({ type: 'restock', id: modalMed.id }), 'receiving stock', 'receive_stock')
+          }
+          onAdjust={() =>
+            guardProtected(() => setModal({ type: 'adjust', id: modalMed.id }), 'a stock adjustment', 'adjust_stock')
+          }
+          onEdit={() =>
+            guardProtected(() => setModal({ type: 'form', id: modalMed.id }), 'editing this medicine', 'edit_medicine')
+          }
           onDelete={() =>
-            guardProtected(() => setModal({ type: 'delete', id: modalMed.id }), 'deleting medicines')
+            guardProtected(() => setModal({ type: 'delete', id: modalMed.id }), 'deleting medicines', 'delete_medicine')
           }
           onAddToCart={() => {
             addToCart(modalMed.id);
@@ -1844,6 +1995,16 @@ export default function App() {
           setCart={setCart}
           store={store}
           money={money}
+          requestApproval={(action, label, onApproved) =>
+            setApprovalPrompt({
+              action,
+              label,
+              onApproved: () => {
+                setApprovalPrompt(null);
+                onApproved();
+              },
+            })
+          }
           onClose={() => setModal({ type: 'none' })}
           onCompleted={(receipt) => {
             refresh();
@@ -1860,6 +2021,18 @@ export default function App() {
           money={money}
           onClose={() => setModal({ type: 'none' })}
           onRequestRefund={() => {
+            if (store.staffMode()) {
+              if (store.can('refund')) return true;
+              setApprovalPrompt({
+                action: 'refund',
+                label: 'this refund',
+                onApproved: () => {
+                  setApprovalPrompt(null);
+                  setRevision((r) => r + 1);
+                },
+              });
+              return false;
+            }
             if (!store.hasPin() || pinUnlocked) return true;
             setPinPrompt({
               title: 'PIN required for refund',
@@ -1875,6 +2048,16 @@ export default function App() {
             refresh();
             notify(msg);
           }}
+        />
+      ) : null}
+
+      {approvalPrompt ? (
+        <ApprovalSheet
+          store={store}
+          action={approvalPrompt.action}
+          label={approvalPrompt.label}
+          onClose={() => setApprovalPrompt(null)}
+          onApproved={approvalPrompt.onApproved}
         />
       ) : null}
 

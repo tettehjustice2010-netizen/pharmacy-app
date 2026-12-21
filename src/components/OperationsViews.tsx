@@ -12,6 +12,7 @@ import {
 import {
   CheckCircle2,
   ClipboardList,
+  MessageCircle,
   Plus,
   Trash2,
   UserPlus,
@@ -30,6 +31,13 @@ import {
   type PurchaseOrder,
   type RepaymentMethod,
 } from '../lib/pharmacyStore';
+import {
+  AGING_BUCKETS,
+  creditAging,
+  debtReminderText,
+  openExternal,
+  whatsAppLink,
+} from '../lib/sharing';
 import {
   Card,
   Divider,
@@ -435,14 +443,25 @@ export function CreditLedgerView({
   store,
   money,
   onChanged,
+  guardProtectedAction,
 }: {
   store: PharmacyStore;
   money: (value: number) => string;
   onChanged: (message: string) => void;
+  guardProtectedAction?: (action: () => void) => void;
 }) {
   const customers = store.customers();
   const payments = store.creditPayments();
   const totalOutstanding = store.totalCreditOutstanding();
+  const aging = creditAging(customers, store.receipts(100000), todayIso());
+  const shop = {
+    name: store.setting('pharmacy_name'),
+    phone: store.setting('phone'),
+  };
+  const remind = (c: Customer) => {
+    const days = aging.byCustomer.get(c.id)?.oldest_days ?? null;
+    openExternal(whatsAppLink(debtReminderText(c, shop, money, days), c.phone));
+  };
 
   const [addingCustomer, setAddingCustomer] = useState(false);
   const [name, setName] = useState('');
@@ -472,6 +491,7 @@ export function CreditLedgerView({
     if (!payingCustomer) return;
     try {
       store.recordCreditPayment(payingCustomer.id, payAmount, payMethod, payNote);
+      store.clearApproval();
       setPayingCustomer(null);
       setPayAmount('');
       setPayNote('');
@@ -512,6 +532,32 @@ export function CreditLedgerView({
         </Card>
       </div>
 
+      {totalOutstanding > 0 ? (
+        <Card className="p-4 flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[15px] font-bold text-ink">How old is the debt?</h3>
+            <span className="text-[11.5px] text-faint">Days since the credit sale</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {AGING_BUCKETS.map((b) => (
+              <div
+                key={b}
+                className={`rounded-[10px] p-2.5 flex flex-col gap-0.5 ${
+                  b === '90+' && aging.totals[b] > 0
+                    ? 'bg-danger-soft'
+                    : b === '61-90' && aging.totals[b] > 0
+                    ? 'bg-warn-soft'
+                    : 'bg-bg'
+                }`}
+              >
+                <span className="text-[11.5px] font-bold text-muted">{b} days</span>
+                <span className="text-[15px] font-bold text-ink">{money(aging.totals[b])}</span>
+              </div>
+            ))}
+          </div>
+        </Card>
+      ) : null}
+
       <Card className="divide-y divide-line">
         {customers.length === 0 ? (
           <div className="p-5 text-[14px] text-muted">
@@ -525,6 +571,9 @@ export function CreditLedgerView({
                 <div className="text-[12px] text-muted">
                   {c.phone || 'No phone'}
                   {c.note ? ` · ${c.note}` : ''}
+                  {c.balance > 0 && (aging.byCustomer.get(c.id)?.oldest_days ?? 0) > 0
+                    ? ` · oldest ${aging.byCustomer.get(c.id)?.oldest_days} days`
+                    : ''}
                 </div>
               </div>
               <div className="flex items-center gap-3 shrink-0">
@@ -540,14 +589,29 @@ export function CreditLedgerView({
                     {c.balance > 0 ? 'Owes' : 'Settled'}
                   </div>
                 </div>
+                {c.balance > 0 && c.phone ? (
+                  <button
+                    type="button"
+                    onClick={() => remind(c)}
+                    className="h-9 w-9 rounded-[10px] border border-line text-[#1F8F4E] flex items-center justify-center cursor-pointer hover:bg-bg"
+                    aria-label={`Send WhatsApp reminder to ${c.name}`}
+                    title="WhatsApp reminder"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                  </button>
+                ) : null}
                 {c.balance > 0 ? (
                   <PrimaryButton
                     onClick={() => {
-                      setPayingCustomer(c);
-                      setPayAmount(c.balance.toFixed(2));
-                      setPayMethod('Cash');
-                      setPayNote('');
-                      setError('');
+                      const open = () => {
+                        setPayingCustomer(c);
+                        setPayAmount(c.balance.toFixed(2));
+                        setPayMethod('Cash');
+                        setPayNote('');
+                        setError('');
+                      };
+                      if (guardProtectedAction) guardProtectedAction(open);
+                      else open();
                     }}
                     className="h-9 px-3 text-[12.5px]"
                   >
@@ -617,7 +681,10 @@ export function CreditLedgerView({
           title="Record repayment"
           subtitle={`${payingCustomer.name} · Current balance ${money(payingCustomer.balance)}`}
           error={error}
-          onClose={() => setPayingCustomer(null)}
+          onClose={() => {
+            store.clearApproval();
+            setPayingCustomer(null);
+          }}
           actions={
             <>
               <SecondaryButton

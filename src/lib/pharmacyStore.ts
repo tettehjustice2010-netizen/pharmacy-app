@@ -1,4 +1,17 @@
-export const APP_VERSION = '3.1.0';
+import {
+  ACTION_LABELS,
+  PermissionDeniedError,
+  ROLES,
+  can as roleCan,
+  hashPin,
+  lockoutSeconds,
+  validatePinFormat,
+  verifyPinHash,
+  type Action,
+  type Role,
+} from './security';
+
+export const APP_VERSION = '3.2.0';
 
 export const DEFAULT_SETTINGS = {
   pharmacy_name: 'My Pharmacy',
@@ -8,6 +21,11 @@ export const DEFAULT_SETTINGS = {
   low_stock: '10',
   expiry_days: '60',
   admin_pin_hash: '',
+  /** Discounts above this % of the subtotal need an Admin's approval (staff mode). */
+  discount_limit_pct: '10',
+  /** Lock the app after this many idle minutes when staff accounts are on (0 = never). */
+  auto_lock_minutes: '5',
+  receipt_footer: 'Thank you. Get well soon!',
 } as const;
 
 export type SettingKey = keyof typeof DEFAULT_SETTINGS;
@@ -117,7 +135,40 @@ export interface Receipt {
   refunded: boolean;
   refunded_at: string | null;
   refund_reason: string;
+  /** Cash handed over by the customer (0 if not recorded). */
+  cash_tendered: number;
+  change_due: number;
+  /** Staff member who made the sale ('' when staff accounts are off). */
+  served_by: string;
+  /** Admin who approved a discount above the limit ('' if none needed). */
+  discount_approved_by: string;
 }
+
+export interface StaffUser {
+  id: number;
+  name: string;
+  role: Role;
+  pin_hash: string;
+  pin_salt: string;
+  active: boolean;
+  failed_attempts: number;
+  locked_until: number | null; // epoch ms
+  created_at: string;
+  last_login_at: string | null;
+}
+
+export type PublicUser = Omit<StaffUser, 'pin_hash' | 'pin_salt'>;
+
+export interface AuditEntry {
+  id: number;
+  at: string; // YYYY-MM-DD HH:MM:SS
+  user_id: number | null;
+  user_name: string;
+  action: string;
+  details: string;
+}
+
+export const AUDIT_LIMIT = 5000;
 
 export interface StockLogEntry {
   id: number;
@@ -273,6 +324,8 @@ export interface PersistedState {
   purchase_orders: PurchaseOrder[];
   expenses: Expense[];
   reconciliations: CashReconciliation[];
+  users: StaffUser[];
+  audit_logs: AuditEntry[];
   settings: Record<SettingKey, string>;
   nextMedicineId: number;
   nextBatchId: number;
@@ -283,6 +336,8 @@ export interface PersistedState {
   nextPoId: number;
   nextExpenseId: number;
   nextReconciliationId: number;
+  nextUserId: number;
+  nextAuditId: number;
 }
 
 interface LegacySale {
@@ -454,6 +509,12 @@ export function hashLocalPin(pin: string): string {
   return `h_${(h1 >>> 0).toString(16)}_${(h2 >>> 0).toString(16)}`;
 }
 
+export function formatWait(seconds: number): string {
+  if (seconds < 60) return `${seconds} second${seconds !== 1 ? 's' : ''}`;
+  const m = Math.ceil(seconds / 60);
+  return `${m} minute${m !== 1 ? 's' : ''}`;
+}
+
 export function csvEscape(value: string | number | boolean | null | undefined): string {
   const str = String(value ?? '');
   if (/[",\n\r]/.test(str)) {
@@ -510,6 +571,8 @@ function defaultState(): PersistedState {
     purchase_orders: [],
     expenses: [],
     reconciliations: [],
+    users: [],
+    audit_logs: [],
     settings: { ...DEFAULT_SETTINGS },
     nextMedicineId: 1,
     nextBatchId: 1,
@@ -520,6 +583,8 @@ function defaultState(): PersistedState {
     nextPoId: 1,
     nextExpenseId: 1,
     nextReconciliationId: 1,
+    nextUserId: 1,
+    nextAuditId: 1,
   };
 }
 
@@ -631,6 +696,10 @@ function normalizeState(parsed: Record<string, unknown>): PersistedState {
         refunded: Boolean(r.refunded),
         refunded_at: r.refunded_at ? String(r.refunded_at) : null,
         refund_reason: String(r.refund_reason ?? ''),
+        cash_tendered: roundMoney(Math.max(0, Number(r.cash_tendered) || 0)),
+        change_due: roundMoney(Math.max(0, Number(r.change_due) || 0)),
+        served_by: String(r.served_by ?? ''),
+        discount_approved_by: String(r.discount_approved_by ?? ''),
       }))
       .filter((r) => r.id > 0 && r.items.length > 0);
   } else if (Array.isArray(parsed.sales)) {
@@ -666,6 +735,10 @@ function normalizeState(parsed: Record<string, unknown>): PersistedState {
           refunded: false,
           refunded_at: null,
           refund_reason: '',
+          cash_tendered: 0,
+          change_due: 0,
+          served_by: '',
+          discount_approved_by: '',
         };
       })
       .filter((r) => r.id > 0);
@@ -772,6 +845,34 @@ function normalizeState(parsed: Record<string, unknown>): PersistedState {
     }))
     .filter((rc) => rc.id > 0);
 
+  const users: StaffUser[] = (Array.isArray(parsed.users) ? (parsed.users as StaffUser[]) : [])
+    .map((u) => ({
+      id: Number(u.id) || 0,
+      name: String(u.name ?? '').trim(),
+      role: (ROLES as readonly string[]).includes(u.role) ? u.role : 'Staff',
+      pin_hash: String(u.pin_hash ?? ''),
+      pin_salt: String(u.pin_salt ?? ''),
+      active: u.active !== false,
+      failed_attempts: Math.max(0, Number(u.failed_attempts) || 0),
+      locked_until: u.locked_until ? Number(u.locked_until) || null : null,
+      created_at: String(u.created_at ?? formatTimestamp(new Date())),
+      last_login_at: u.last_login_at ? String(u.last_login_at) : null,
+    }))
+    .filter((u) => u.id > 0 && u.name.length > 0 && u.pin_hash.length > 0);
+
+  const audit_logs: AuditEntry[] = (
+    Array.isArray(parsed.audit_logs) ? (parsed.audit_logs as AuditEntry[]) : []
+  )
+    .map((a) => ({
+      id: Number(a.id) || 0,
+      at: String(a.at ?? formatTimestamp(new Date())),
+      user_id: a.user_id === null || a.user_id === undefined ? null : Number(a.user_id) || null,
+      user_name: String(a.user_name ?? ''),
+      action: String(a.action ?? ''),
+      details: String(a.details ?? ''),
+    }))
+    .filter((a) => a.id > 0 && a.action.length > 0);
+
   const settingsObj =
     parsed.settings && typeof parsed.settings === 'object'
       ? (parsed.settings as Partial<Record<SettingKey, string>>)
@@ -787,6 +888,8 @@ function normalizeState(parsed: Record<string, unknown>): PersistedState {
     purchase_orders,
     expenses,
     reconciliations,
+    users,
+    audit_logs,
     settings: {
       ...DEFAULT_SETTINGS,
       ...Object.fromEntries(
@@ -825,6 +928,14 @@ function normalizeState(parsed: Record<string, unknown>): PersistedState {
     nextReconciliationId: Math.max(
       Number(parsed.nextReconciliationId) || 1,
       reconciliations.reduce((m, x) => Math.max(m, x.id), 0) + 1
+    ),
+    nextUserId: Math.max(
+      Number(parsed.nextUserId) || 1,
+      users.reduce((m, x) => Math.max(m, x.id), 0) + 1
+    ),
+    nextAuditId: Math.max(
+      Number(parsed.nextAuditId) || 1,
+      audit_logs.reduce((m, x) => Math.max(m, x.id), 0) + 1
     ),
   };
 }
@@ -889,6 +1000,267 @@ export class PharmacyStore {
     });
   }
 
+
+  // ------------------------------------------------------ staff & sessions
+  /** Signed-in staff member (in memory only; never persisted). */
+  private currentUserId: number | null = null;
+  /** Admin/Manager who approved a one-off protected action on this device. */
+  private elevatedUserId: number | null = null;
+
+  /** Staff accounts are on once at least one account exists. Otherwise the app runs in single-user mode. */
+  staffMode(): boolean {
+    return this.state.users.some((u) => u.active);
+  }
+
+  users(): PublicUser[] {
+    return this.state.users
+      .map(({ pin_hash: _h, pin_salt: _s, ...u }) => ({ ...u }))
+      .sort(
+        (a, b) =>
+          Number(b.active) - Number(a.active) ||
+          ROLES.indexOf(a.role) - ROLES.indexOf(b.role) ||
+          a.name.localeCompare(b.name)
+      );
+  }
+
+  currentUser(): PublicUser | null {
+    if (this.currentUserId === null) return null;
+    return this.users().find((u) => u.id === this.currentUserId && u.active) ?? null;
+  }
+
+  approver(): PublicUser | null {
+    if (this.elevatedUserId === null) return null;
+    return this.users().find((u) => u.id === this.elevatedUserId && u.active) ?? null;
+  }
+
+  /** True if the signed-in user (or a current approver) may perform `action`. Always true in single-user mode. */
+  can(action: Action): boolean {
+    if (!this.staffMode()) return true;
+    const cur = this.currentUser();
+    if (cur && roleCan(cur.role, action)) return true;
+    const ap = this.approver();
+    return !!ap && roleCan(ap.role, action);
+  }
+
+  /** Users who could approve `action` on someone else's behalf. */
+  approversFor(action: Action): PublicUser[] {
+    return this.users().filter((u) => u.active && roleCan(u.role, action));
+  }
+
+  private assertCan(action: Action): void {
+    if (this.can(action)) return;
+    const role = this.currentUser()?.role ?? 'Staff';
+    throw new PermissionDeniedError(role, action);
+  }
+
+  private actorName(): string {
+    const cur = this.currentUser();
+    const ap = this.approver();
+    if (!cur) return '';
+    return ap && ap.id !== cur.id ? `${cur.name} (approved by ${ap.name})` : cur.name;
+  }
+
+  audit(action: string, details = ''): void {
+    if (!this.staffMode() && !['staff_enabled', 'backup_restored'].includes(action)) {
+      // In single-user mode the activity log still records the most sensitive actions.
+      if (!['refund', 'medicine_deleted', 'price_changed', 'stock_adjusted', 'settings_saved', 'backup_exported', 'day_closed', 'expense_deleted', 'discount_given'].includes(action)) {
+        return;
+      }
+    }
+    const cur = this.currentUser();
+    this.state.audit_logs.push({
+      id: this.state.nextAuditId++,
+      at: formatTimestamp(new Date()),
+      user_id: cur?.id ?? null,
+      user_name: this.actorName() || (this.staffMode() ? 'Unknown' : 'Owner'),
+      action,
+      details: details.trim(),
+    });
+    if (this.state.audit_logs.length > AUDIT_LIMIT) {
+      this.state.audit_logs.splice(0, this.state.audit_logs.length - AUDIT_LIMIT);
+    }
+  }
+
+  auditLog(params?: { query?: string; limit?: number }): AuditEntry[] {
+    const q = (params?.query ?? '').trim().toLowerCase();
+    let rows = this.state.audit_logs.slice().reverse();
+    if (q) {
+      rows = rows.filter(
+        (a) =>
+          a.action.toLowerCase().includes(q) ||
+          a.user_name.toLowerCase().includes(q) ||
+          a.details.toLowerCase().includes(q)
+      );
+    }
+    return rows.slice(0, params?.limit ?? 300);
+  }
+
+  exportAuditCsv(): string {
+    this.assertCan('view_audit_log');
+    const header = ['Date/Time', 'User', 'Action', 'Details'];
+    const lines = this.auditLog({ limit: AUDIT_LIMIT }).map((a) =>
+      [a.at, a.user_name, a.action, a.details].map(csvEscape).join(',')
+    );
+    return [header.map(csvEscape).join(','), ...lines].join('\n');
+  }
+
+  private findUser(userId: number): StaffUser {
+    const u = this.state.users.find((x) => x.id === userId);
+    if (!u) throw new Error('Staff account not found');
+    return u;
+  }
+
+  private activeAdmins(): StaffUser[] {
+    return this.state.users.filter((u) => u.active && u.role === 'Admin');
+  }
+
+  /**
+   * Create a staff account. The very first account must be an Admin (the owner); creating it turns
+   * staff mode on, signs the owner in and replaces the old single shared PIN.
+   */
+  async createUser(name: string, role: Role, pin: string): Promise<PublicUser> {
+    const cleanName = name.trim();
+    if (!cleanName) throw new Error('Name is required');
+    const first = !this.staffMode();
+    if (first && role !== 'Admin') throw new Error('The first account must be the owner (Admin)');
+    if (!first) this.assertCan('manage_users');
+    if (this.state.users.some((u) => u.active && u.name.toLowerCase() === cleanName.toLowerCase())) {
+      throw new Error('Someone already has that name');
+    }
+    validatePinFormat(pin);
+    const { hash, salt } = await hashPin(pin);
+    const user: StaffUser = {
+      id: this.state.nextUserId++,
+      name: cleanName,
+      role,
+      pin_hash: hash,
+      pin_salt: salt,
+      active: true,
+      failed_attempts: 0,
+      locked_until: null,
+      created_at: formatTimestamp(new Date()),
+      last_login_at: first ? formatTimestamp(new Date()) : null,
+    };
+    this.state.users.push(user);
+    if (first) {
+      this.state.settings.admin_pin_hash = '';
+      this.currentUserId = user.id;
+      this.audit('staff_enabled', `Owner account created for ${cleanName}`);
+    } else {
+      this.audit('user_created', `${cleanName} (${role})`);
+    }
+    this.persist();
+    return this.users().find((u) => u.id === user.id)!;
+  }
+
+  updateUser(userId: number, changes: { role?: Role; active?: boolean; name?: string }): void {
+    this.assertCan('manage_users');
+    const u = this.findUser(userId);
+    const nextRole = changes.role ?? u.role;
+    const nextActive = changes.active ?? u.active;
+    const losingAdmin = u.role === 'Admin' && u.active && (nextRole !== 'Admin' || !nextActive);
+    if (losingAdmin && this.activeAdmins().length <= 1) {
+      throw new Error('Keep at least one active Admin account');
+    }
+    const notes: string[] = [];
+    if (changes.name !== undefined && changes.name.trim() && changes.name.trim() !== u.name) {
+      notes.push(`renamed ${u.name} → ${changes.name.trim()}`);
+      u.name = changes.name.trim();
+    }
+    if (nextRole !== u.role) notes.push(`role ${u.role} → ${nextRole}`);
+    if (nextActive !== u.active) notes.push(nextActive ? 'reactivated' : 'deactivated');
+    u.role = nextRole;
+    u.active = nextActive;
+    if (!u.active && this.currentUserId === u.id) this.currentUserId = null;
+    if (notes.length) this.audit('user_updated', `${u.name}: ${notes.join(', ')}`);
+    this.persist();
+  }
+
+  async resetUserPin(userId: number, newPin: string): Promise<void> {
+    const u = this.findUser(userId);
+    if (this.currentUserId !== userId) this.assertCan('manage_users');
+    validatePinFormat(newPin);
+    const { hash, salt } = await hashPin(newPin);
+    u.pin_hash = hash;
+    u.pin_salt = salt;
+    u.failed_attempts = 0;
+    u.locked_until = null;
+    this.audit('pin_changed', u.name);
+    this.persist();
+  }
+
+  /** Seconds until this account can try again (0 = not locked). */
+  lockRemaining(userId: number, now = Date.now()): number {
+    const u = this.state.users.find((x) => x.id === userId);
+    if (!u?.locked_until) return 0;
+    return Math.max(0, Math.ceil((u.locked_until - now) / 1000));
+  }
+
+  /** Check a PIN with lockout after repeated failures. Does not change the session. */
+  async checkUserPin(userId: number, pin: string, purpose = 'login'): Promise<PublicUser> {
+    const u = this.findUser(userId);
+    if (!u.active) throw new Error('This account is turned off');
+    const wait = this.lockRemaining(userId);
+    if (wait > 0) throw new Error(`Too many wrong PINs. Try again in ${formatWait(wait)}.`);
+    const ok = await verifyPinHash(pin, u.pin_hash, u.pin_salt);
+    if (!ok) {
+      u.failed_attempts += 1;
+      const lock = lockoutSeconds(u.failed_attempts);
+      u.locked_until = lock > 0 ? Date.now() + lock * 1000 : null;
+      this.audit(`${purpose}_failed`, `${u.name} (attempt ${u.failed_attempts})`);
+      this.persist();
+      throw new Error(
+        lock > 0 ? `Wrong PIN. Locked for ${formatWait(lock)}.` : 'Wrong PIN. Please try again.'
+      );
+    }
+    u.failed_attempts = 0;
+    u.locked_until = null;
+    return this.users().find((x) => x.id === u.id)!;
+  }
+
+  async login(userId: number, pin: string): Promise<PublicUser> {
+    const user = await this.checkUserPin(userId, pin, 'login');
+    const u = this.findUser(userId);
+    u.last_login_at = formatTimestamp(new Date());
+    this.currentUserId = userId;
+    this.elevatedUserId = null;
+    this.audit('login', user.name);
+    this.persist();
+    return user;
+  }
+
+  logout(reason: 'manual' | 'auto' = 'manual'): void {
+    const cur = this.currentUser();
+    if (cur) {
+      this.audit(reason === 'auto' ? 'auto_lock' : 'logout', cur.name);
+      this.persist();
+    }
+    this.currentUserId = null;
+    this.elevatedUserId = null;
+  }
+
+  /** Let an Admin/Manager approve a protected action for the signed-in user until `clearApproval()`. */
+  async approve(approverId: number, pin: string, action: Action): Promise<PublicUser> {
+    const ap = await this.checkUserPin(approverId, pin, 'approval');
+    if (!roleCan(ap.role, action)) {
+      throw new Error(`${ap.name} (${ap.role}) cannot ${ACTION_LABELS[action]}`);
+    }
+    this.elevatedUserId = ap.id;
+    this.audit('approval', `${ap.name} approved: ${ACTION_LABELS[action]}`);
+    this.persist();
+    return ap;
+  }
+
+  clearApproval(): void {
+    this.elevatedUserId = null;
+  }
+
+  /** Largest discount the current user may give without approval. */
+  discountLimit(subtotal: number): number {
+    if (this.can('approve_discount')) return subtotal;
+    return roundMoney((subtotal * this.intSetting('discount_limit_pct')) / 100);
+  }
+
   // ---------------------------------------------------------------- settings
   setting(key: SettingKey): string {
     return this.state.settings[key] ?? DEFAULT_SETTINGS[key];
@@ -909,7 +1281,11 @@ export class PharmacyStore {
     address: string;
     low_stock: string;
     expiry_days: string;
+    discount_limit_pct?: string;
+    auto_lock_minutes?: string;
+    receipt_footer?: string;
   }): void {
+    this.assertCan('edit_settings');
     const cleanName = input.pharmacy_name.trim() || DEFAULT_SETTINGS.pharmacy_name;
     const cleanCurrency = input.currency.trim() || DEFAULT_SETTINGS.currency;
     if (
@@ -932,6 +1308,22 @@ export class PharmacyStore {
       low_stock: String(lowStock),
       expiry_days: String(expiryDays),
     };
+    const extraInts: Array<['discount_limit_pct' | 'auto_lock_minutes', string | undefined, number]> = [
+      ['discount_limit_pct', input.discount_limit_pct, 100],
+      ['auto_lock_minutes', input.auto_lock_minutes, 240],
+    ];
+    for (const [key, raw, max] of extraInts) {
+      if (raw === undefined) continue;
+      const v = raw.trim() === '' ? 0 : Number.parseInt(raw.trim(), 10);
+      if (!Number.isInteger(v) || v < 0 || v > max) {
+        throw new Error(`${key === 'discount_limit_pct' ? 'Discount limit' : 'Auto-lock'} must be between 0 and ${max}`);
+      }
+      this.state.settings[key] = String(v);
+    }
+    if (input.receipt_footer !== undefined) {
+      this.state.settings.receipt_footer = input.receipt_footer.trim().slice(0, 120);
+    }
+    this.audit('settings_saved', `Name: ${cleanName}, low stock ${lowStock}, expiry warning ${expiryDays} days`);
     this.persist();
   }
 
@@ -1019,6 +1411,7 @@ export class PharmacyStore {
   }
 
   add(input: MedicineInput): number {
+    this.assertCan('create_medicine');
     const values = PharmacyStore.clean(input);
     const id = this.state.nextMedicineId++;
     const med: Medicine = {
@@ -1051,9 +1444,17 @@ export class PharmacyStore {
   }
 
   update(medicineId: number, input: MedicineInput): void {
+    this.assertCan('edit_medicine');
     const values = PharmacyStore.clean(input);
     const med = this.get(medicineId);
     if (!med) return;
+    if (values.price !== med.price) {
+      this.assertCan('edit_price');
+      this.audit(
+        'price_changed',
+        `${med.name}: ${med.price.toFixed(2)} → ${values.price.toFixed(2)}`
+      );
+    }
 
     med.name = values.name;
     med.category = values.category;
@@ -1123,6 +1524,7 @@ export class PharmacyStore {
     quantityRaw: string | number,
     opts?: { batch_no?: string; expiry?: string; cost_price?: string; note?: string }
   ): void {
+    this.assertCan('receive_stock');
     const str = String(quantityRaw ?? '').trim();
     if (!/^-?\d+$/.test(str)) {
       throw new Error('Quantity must be a whole number');
@@ -1178,6 +1580,7 @@ export class PharmacyStore {
     note = '',
     batchId?: number
   ): number {
+    this.assertCan('adjust_stock');
     const str = String(quantityRaw ?? '').trim();
     if (!/^-?\d+$/.test(str)) {
       throw new Error('Quantity must be a whole number');
@@ -1237,11 +1640,15 @@ export class PharmacyStore {
     const delta = mode === 'add' ? qty : -qty;
     const combinedNote = note.trim() ? `${reason} — ${note.trim()}` : reason;
     this.recordLog(med.id, med.name, 'adjustment', delta, med.quantity, combinedNote);
+    this.audit('stock_adjusted', `${med.name}: ${delta > 0 ? '+' : ''}${delta} (${combinedNote})`);
     this.persist();
     return delta;
   }
 
   delete(medicineId: number): void {
+    this.assertCan('delete_medicine');
+    const med = this.get(medicineId);
+    if (med) this.audit('medicine_deleted', `${med.name} (${med.quantity} units)`);
     this.state.medicines = this.state.medicines.filter((m) => m.id !== medicineId);
     this.persist();
   }
@@ -1294,7 +1701,10 @@ export class PharmacyStore {
     customer_id?: number | null;
     discountRaw?: string;
     note?: string;
+    /** Cash handed over by the customer, used to work out change. Optional. */
+    cashTenderedRaw?: string;
   }): Receipt {
+    this.assertCan('sell');
     if (params.items.length === 0) {
       throw new Error('Add at least one medicine to the cart');
     }
@@ -1341,6 +1751,32 @@ export class PharmacyStore {
     );
     if (discount > subtotal) {
       throw new Error('Discount cannot exceed subtotal');
+    }
+    let discountApprovedBy = '';
+    if (discount > 0 && this.staffMode()) {
+      const limit = this.discountLimit(subtotal);
+      if (discount > limit + 0.0001) {
+        throw new Error(
+          `Discounts above ${this.intSetting('discount_limit_pct')}% need an Admin's approval`
+        );
+      }
+      const cur = this.currentUser();
+      const ap = this.approver();
+      if (cur && !roleCan(cur.role, 'approve_discount') && ap) discountApprovedBy = ap.name;
+    }
+
+    const preTotal = roundMoney(subtotal - discount);
+    const tenderedStr = (params.cashTenderedRaw ?? '').trim();
+    let cashTendered = 0;
+    if (tenderedStr !== '' && params.payment_method === 'Cash') {
+      cashTendered = Number(tenderedStr);
+      if (!Number.isFinite(cashTendered) || cashTendered < 0) {
+        throw new Error('Cash received must be a non-negative number');
+      }
+      if (cashTendered + 0.0001 < preTotal) {
+        throw new Error(`Cash received is short by ${roundMoney(preTotal - cashTendered).toFixed(2)}`);
+      }
+      cashTendered = roundMoney(cashTendered);
     }
 
     const receiptId = this.state.nextReceiptId++;
@@ -1430,14 +1866,28 @@ export class PharmacyStore {
       refunded: false,
       refunded_at: null,
       refund_reason: '',
+      cash_tendered: cashTendered,
+      change_due: cashTendered > 0 ? roundMoney(cashTendered - total) : 0,
+      served_by: this.currentUser()?.name ?? '',
+      discount_approved_by: discountApprovedBy,
     };
 
     this.state.receipts.push(receipt);
+    if (receipt.discount > 0) {
+      const pct = subtotal > 0 ? ((receipt.discount / subtotal) * 100).toFixed(1) : '0';
+      this.audit(
+        'discount_given',
+        `${receiptNo}: ${receipt.discount.toFixed(2)} off ${subtotal.toFixed(2)} (${pct}%)${
+          discountApprovedBy ? `, approved by ${discountApprovedBy}` : ''
+        }`
+      );
+    }
     this.persist();
     return receipt;
   }
 
   refundReceipt(receiptId: number, reason = ''): Receipt {
+    this.assertCan('refund');
     const receipt = this.state.receipts.find((r) => r.id === receiptId);
     if (!receipt) throw new Error('Receipt not found');
     if (receipt.refunded) throw new Error('This receipt has already been refunded');
@@ -1501,6 +1951,7 @@ export class PharmacyStore {
       );
     }
 
+    this.audit('refund', `${receipt.receipt_no}: ${receipt.total.toFixed(2)} — ${cleanReason}`);
     this.persist();
     return receipt;
   }
@@ -1525,6 +1976,7 @@ export class PharmacyStore {
   }
 
   addCustomer(name: string, phone = '', note = ''): Customer {
+    this.assertCan('add_customer');
     const cleanName = name.trim();
     if (!cleanName) throw new Error('Customer name is required');
     const customer: Customer = {
@@ -1546,6 +1998,7 @@ export class PharmacyStore {
     method: RepaymentMethod,
     note = ''
   ): CreditPayment {
+    this.assertCan('record_credit_payment');
     const cust = this.state.customers.find((c) => c.id === customerId);
     if (!cust) throw new Error('Customer not found');
     const amount = Number(amountRaw.trim());
@@ -1567,6 +2020,7 @@ export class PharmacyStore {
       paid_at: formatTimestamp(new Date()),
     };
     this.state.credit_payments.push(payment);
+    this.audit('credit_payment', `${cust.name}: ${cleanAmount.toFixed(2)} by ${method}`);
     this.persist();
     return payment;
   }
@@ -1603,6 +2057,7 @@ export class PharmacyStore {
     items: PurchaseOrderItem[];
     note?: string;
   }): PurchaseOrder {
+    this.assertCan('manage_purchase_orders');
     const valid = params.items.filter((i) => i.quantity > 0);
     if (valid.length === 0) throw new Error('Select at least one medicine to order');
     const id = this.state.nextPoId++;
@@ -1629,6 +2084,7 @@ export class PharmacyStore {
     poId: number,
     batchDetails: Record<number, { batch_no: string; expiry: string; unit_cost: string }>
   ): PurchaseOrder {
+    this.assertCan('manage_purchase_orders');
     const po = this.state.purchase_orders.find((p) => p.id === poId);
     if (!po) throw new Error('Purchase order not found');
     if (po.status !== 'ordered') throw new Error('Purchase order is already closed');
@@ -1655,6 +2111,7 @@ export class PharmacyStore {
   }
 
   cancelPurchaseOrder(poId: number): void {
+    this.assertCan('manage_purchase_orders');
     const po = this.state.purchase_orders.find((p) => p.id === poId);
     if (!po || po.status !== 'ordered') return;
     po.status = 'cancelled';
@@ -1675,6 +2132,7 @@ export class PharmacyStore {
     payment_method: RepaymentMethod;
     note?: string;
   }): Expense {
+    this.assertCan('manage_cash');
     const amount = Number(params.amountRaw.trim());
     if (!Number.isFinite(amount) || amount <= 0) {
       throw new Error('Expense amount must be greater than zero');
@@ -1693,6 +2151,9 @@ export class PharmacyStore {
   }
 
   deleteExpense(expenseId: number): void {
+    this.assertCan('manage_cash');
+    const exp = this.state.expenses.find((e) => e.id === expenseId);
+    if (exp) this.audit('expense_deleted', `${exp.category}: ${exp.amount.toFixed(2)}${exp.note ? ` (${exp.note})` : ''}`);
     this.state.expenses = this.state.expenses.filter((e) => e.id !== expenseId);
     this.persist();
   }
@@ -1749,6 +2210,7 @@ export class PharmacyStore {
     countedCashRaw: string;
     note?: string;
   }): CashReconciliation {
+    this.assertCan('manage_cash');
     const opening = Number((params.openingFloatRaw.trim() || '0'));
     const counted = Number(params.countedCashRaw.trim());
     if (!Number.isFinite(opening) || opening < 0) {
@@ -1775,6 +2237,7 @@ export class PharmacyStore {
       closed_at: formatTimestamp(new Date()),
     };
     this.state.reconciliations.push(rec);
+    this.audit('day_closed', `${rec.date}: expected ${expected.toFixed(2)}, counted ${rec.counted_cash.toFixed(2)}, variance ${variance.toFixed(2)}`);
     this.persist();
     return rec;
   }
@@ -2050,12 +2513,39 @@ export class PharmacyStore {
     };
   }
 
-  restoreState(newState: PersistedState): void {
+  restoreState(newState: PersistedState, source = 'file'): void {
+    this.assertCan('restore_backup');
+    const by = this.actorName() || 'Owner';
+    const keepUser = this.currentUserId;
     this.state = newState;
+    // Stay signed in only if the same account exists in the restored data.
+    this.currentUserId =
+      keepUser !== null && newState.users.some((u) => u.id === keepUser && u.active) ? keepUser : null;
+    this.elevatedUserId = null;
+    this.state.audit_logs.push({
+      id: this.state.nextAuditId++,
+      at: formatTimestamp(new Date()),
+      user_id: this.currentUserId,
+      user_name: by,
+      action: 'backup_restored',
+      details: `Restored from ${source}`,
+    });
     this.persist();
   }
 
+  /** Record that a backup was downloaded (plain or encrypted). */
+  noteBackupExported(encrypted: boolean): void {
+    this.assertCan('backup');
+    this.audit('backup_exported', encrypted ? 'Encrypted backup file' : 'Unencrypted backup file');
+    this.persist();
+  }
+
+  counts(): { medicines: number; receipts: number } {
+    return { medicines: this.state.medicines.length, receipts: this.state.receipts.length };
+  }
+
   exportMedicinesCsv(): string {
+    this.assertCan('export_data');
     const header = [
       'Name',
       'Barcode',
@@ -2092,6 +2582,7 @@ export class PharmacyStore {
   }
 
   exportReceiptsCsv(): string {
+    this.assertCan('export_data');
     const header = [
       'Receipt No',
       'Date/Time',
@@ -2130,6 +2621,7 @@ export class PharmacyStore {
   }
 
   exportStockLogsCsv(): string {
+    this.assertCan('export_data');
     const header = ['Date/Time', 'Medicine', 'Type', 'Change', 'Balance After', 'Note'];
     const lines = this.stockLogs({ limit: 5000 }).map((l) =>
       [l.created_at, l.medicine_name, l.type, l.delta, l.balance_after, l.note]

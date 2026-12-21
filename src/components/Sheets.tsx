@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import {
   Barcode,
+  Copy,
+  MessageCircle,
   Lock,
   Minus,
   Plus,
@@ -23,6 +25,8 @@ import {
   type PaymentMethod,
   type Receipt,
 } from '../lib/pharmacyStore';
+import type { Action } from '../lib/security';
+import { openExternal, renderReceiptText, whatsAppLink } from '../lib/sharing';
 import {
   DangerButton,
   Field,
@@ -792,6 +796,7 @@ export function CheckoutSheet({
   money,
   onClose,
   onCompleted,
+  requestApproval,
 }: {
   cart: CartItem[];
   setCart: (next: CartItem[]) => void;
@@ -799,6 +804,8 @@ export function CheckoutSheet({
   money: (value: number) => string;
   onClose: () => void;
   onCompleted: (receipt: Receipt) => void;
+  /** Ask an Admin to approve (e.g. a discount above the limit), then call `onApproved`. */
+  requestApproval?: (action: Action, label: string, onApproved: () => void) => void;
 }) {
   const [query, setQuery] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('Cash');
@@ -808,6 +815,7 @@ export function CheckoutSheet({
   const [newCustPhone, setNewCustPhone] = useState('');
   const [discount, setDiscount] = useState('');
   const [note, setNote] = useState('');
+  const [cashTendered, setCashTendered] = useState('');
   const [error, setError] = useState('');
 
   const customers = store.customers();
@@ -830,6 +838,14 @@ export function CheckoutSheet({
     Number.isFinite(parsedDiscount) && parsedDiscount > 0 ? parsedDiscount : 0;
   const total = Math.max(0, subtotal - safeDiscount);
   const estProfit = total - costTotal;
+  const discountLimit = store.discountLimit(subtotal);
+  const needsDiscountApproval = store.staffMode() && safeDiscount > discountLimit + 0.0001;
+  const tenderedNum = Number(cashTendered || 0);
+  const changeDue =
+    paymentMethod === 'Cash' && cashTendered !== '' && Number.isFinite(tenderedNum)
+      ? tenderedNum - total
+      : null;
+  const showProfit = store.can('view_reports');
 
   const addItem = (medId: number) => {
     setError('');
@@ -897,6 +913,17 @@ export function CheckoutSheet({
   };
 
   const handleComplete = () => {
+    if (needsDiscountApproval && requestApproval) {
+      requestApproval('approve_discount', `a discount of ${money(safeDiscount)}`, () => {
+        complete();
+        store.clearApproval();
+      });
+      return;
+    }
+    complete();
+  };
+
+  const complete = () => {
     try {
       const receipt = store.checkout({
         items: cartLines.map((l) => ({
@@ -907,6 +934,7 @@ export function CheckoutSheet({
         customer_id: paymentMethod === 'Credit' ? customerId : null,
         discountRaw: discount,
         note,
+        cashTenderedRaw: paymentMethod === 'Cash' ? cashTendered : '',
       });
       setCart([]);
       onCompleted(receipt);
@@ -932,7 +960,7 @@ export function CheckoutSheet({
             disabled={cartLines.length === 0}
             className="flex-[1.6]"
           >
-            Complete sale · {money(total)}
+            {needsDiscountApproval ? 'Get approval & complete' : `Complete sale · ${money(total)}`}
           </PrimaryButton>
         </>
       }
@@ -1165,6 +1193,38 @@ export function CheckoutSheet({
           </Labeled>
         </div>
 
+        {needsDiscountApproval ? (
+          <p className="text-[12.5px] font-bold text-warn">
+            Discounts above {store.intSetting('discount_limit_pct')}% ({money(discountLimit)}) need an
+            Admin&apos;s approval.
+          </p>
+        ) : null}
+
+        {paymentMethod === 'Cash' ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+            <Labeled label={`Cash received (${store.setting('currency')}, optional)`}>
+              <Field
+                value={cashTendered}
+                onChange={(v) => setCashTendered(filterFloat(v))}
+                placeholder={total > 0 ? total.toFixed(2) : '0.00'}
+                inputMode="decimal"
+              />
+            </Labeled>
+            <div
+              className={`h-11 rounded-[9px] px-3 flex items-center justify-between text-[14px] font-bold ${
+                changeDue === null
+                  ? 'bg-bg text-faint'
+                  : changeDue < -0.0001
+                  ? 'bg-danger-soft text-danger'
+                  : 'bg-ok-soft text-ok'
+              }`}
+            >
+              <span>{changeDue !== null && changeDue < -0.0001 ? 'Short by' : 'Change due'}</span>
+              <span>{changeDue === null ? '—' : money(Math.abs(changeDue))}</span>
+            </div>
+          </div>
+        ) : null}
+
         <div className="bg-primary-soft rounded-[14px] p-3.5 flex flex-col gap-1">
           <div className="flex items-center justify-between text-[13px] text-primary-dark">
             <span>Subtotal</span>
@@ -1182,7 +1242,7 @@ export function CheckoutSheet({
               {money(total)}
             </span>
           </div>
-          {cartLines.length > 0 ? (
+          {cartLines.length > 0 && showProfit ? (
             <div className="flex items-center justify-between text-[12px] text-muted pt-0.5">
               <span>Estimated profit</span>
               <span className={estProfit < 0 ? 'text-danger font-bold' : 'font-bold text-ok'}>
@@ -1214,6 +1274,31 @@ export function ReceiptSheet({
   const [confirmingRefund, setConfirmingRefund] = useState(false);
   const [refundReason, setRefundReason] = useState('');
   const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+  const customer =
+    receipt.customer_id !== null ? store.customers().find((c) => c.id === receipt.customer_id) : undefined;
+  const [sharePhone, setSharePhone] = useState(customer?.phone ?? '');
+  const receiptText = () =>
+    renderReceiptText(
+      receipt,
+      {
+        name: store.setting('pharmacy_name'),
+        phone: store.setting('phone'),
+        address: store.setting('address'),
+        footer: store.setting('receipt_footer'),
+      },
+      money
+    );
+  const handleWhatsApp = () => openExternal(whatsAppLink(receiptText(), sharePhone || undefined));
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(receiptText());
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setError('Copy is not available on this device');
+    }
+  };
 
   const handleStartRefund = () => {
     if (onRequestRefund && !onRequestRefund()) return;
@@ -1315,13 +1400,56 @@ export function ReceiptSheet({
           <span className="font-bold text-ink">Total</span>
           <span className="font-bold text-ink">{money(receipt.total)}</span>
         </div>
-        <div className="flex justify-between text-[12.5px] pt-1">
-          <span className="text-muted">Cost / Profit</span>
-          <span className="font-bold text-ok">
-            {money(receipt.cost_total)} / {money(receipt.profit)}
-          </span>
-        </div>
+        {receipt.cash_tendered > 0 ? (
+          <>
+            <div className="flex justify-between text-[12.5px]">
+              <span className="text-muted">Cash received</span>
+              <span className="font-bold text-ink">{money(receipt.cash_tendered)}</span>
+            </div>
+            <div className="flex justify-between text-[12.5px]">
+              <span className="text-muted">Change given</span>
+              <span className="font-bold text-ink">{money(receipt.change_due)}</span>
+            </div>
+          </>
+        ) : null}
+        {store.can('view_reports') ? (
+          <div className="flex justify-between text-[12.5px] pt-1">
+            <span className="text-muted">Cost / Profit</span>
+            <span className="font-bold text-ok">
+              {money(receipt.cost_total)} / {money(receipt.profit)}
+            </span>
+          </div>
+        ) : null}
       </div>
+
+      {receipt.served_by || receipt.discount_approved_by ? (
+        <div className="text-[12.5px] text-muted">
+          {receipt.served_by ? `Served by ${receipt.served_by}` : ''}
+          {receipt.discount_approved_by ? ` · Discount approved by ${receipt.discount_approved_by}` : ''}
+        </div>
+      ) : null}
+
+      {!confirmingRefund ? (
+        <div className="rounded-[12px] border border-line p-3 flex flex-col gap-2">
+          <span className="text-[12.5px] font-bold text-muted">Send receipt to the customer</span>
+          <Field
+            value={sharePhone}
+            onChange={setSharePhone}
+            placeholder="Customer WhatsApp number, e.g. 024 000 0000 (optional)"
+            inputMode="tel"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <PrimaryButton onClick={handleWhatsApp} className="bg-[#1F8F4E]! border-[#1F8F4E]! hover:bg-[#1A7A43]!">
+              <MessageCircle className="w-4 h-4" />
+              WhatsApp
+            </PrimaryButton>
+            <SecondaryButton onClick={handleCopy}>
+              <Copy className="w-4 h-4" />
+              {copied ? 'Copied' : 'Copy text'}
+            </SecondaryButton>
+          </div>
+        </div>
+      ) : null}
 
       {receipt.note ? (
         <div className="text-[13px] text-muted">Note: {receipt.note}</div>

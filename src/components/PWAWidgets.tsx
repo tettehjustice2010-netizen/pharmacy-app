@@ -45,7 +45,7 @@ export function PWAInstallButton({
         {showIOSGuide ? (
           <Sheet
             title="Install on iPhone / iPad"
-            subtitle="Add Pharmacy Manager to your home screen for quick offline access."
+            subtitle="Add My Pharmacy to your home screen for quick offline access."
             onClose={() => setShowIOSGuide(false)}
             actions={
               <SecondaryButton

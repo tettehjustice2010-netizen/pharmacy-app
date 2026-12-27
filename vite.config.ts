@@ -16,8 +16,8 @@ export default defineConfig({
       includeAssets: ['icon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
       manifest: {
         id: normalizedBase,
-        name: 'Pharmacy Manager',
-        short_name: 'Pharmacy',
+        name: 'My Pharmacy',
+        short_name: 'My Pharmacy',
         description: 'An offline pharmacy management app for small pharmacies to track medicines, batches, sales, credit, and cash.',
         theme_color: '#0E6B5C',
         background_color: '#F5F6F4',

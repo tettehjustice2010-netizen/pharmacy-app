@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'org.example.pharmacy',
-  appName: 'Pharmacy Manager',
+  appName: 'My Pharmacy',
   webDir: 'dist',
   android: {
     backgroundColor: '#0E6B5C',

@@ -3,3 +3,6 @@ dist/
 .env
 .env.local
 *.log
+
+# Never commit the activation private key
+*PRIVATE*activation*.json

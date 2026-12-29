@@ -133,6 +133,7 @@ export const LEGAL_DOCS: PolicyDoc[] = [
           'Zero advertising SDKs, tracking pixels, or device advertising identifiers.',
           'Zero external transmission of inventory, sales volumes, supplier costs, profit margins, or receipts.',
           'JSON backups and CSV spreadsheets are generated locally and remain solely where you choose to save them.',
+          'One-time device activation works offline: the App creates a random device code (not linked to your phone hardware, SIM, or identity) that is shared only if you choose to send it to JustSoft to receive an activation key. Nothing is sent automatically.',
         ],
       },
       {

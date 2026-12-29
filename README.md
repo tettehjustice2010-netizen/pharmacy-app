@@ -28,3 +28,31 @@ npm run dev
 npm run build
 npx cap sync android
 ```
+
+## Device activation lock (owner only)
+
+New installs show an activation screen with a device code (e.g. `MP-7K4QX-29XDB`). Only the owner
+can turn that code into an activation key. Everything works offline and nothing is sent from the
+device. Phones that already had pharmacy data when this was added are activated automatically.
+
+The lock is **off** until you add your public key.
+
+### Switch it on (once)
+
+1. Open `tools/activation-keygen.html` directly in a browser (double-click it, or open it on your
+   phone). It works offline.
+2. Press **Create my keys**. A file named `my-pharmacy-PRIVATE-activation-key.json` downloads.
+   Keep it safe in two places (for example a USB drive and a private cloud folder). **Never commit
+   it or share it.** If you lose it you cannot activate new devices.
+3. Copy the public key the tool shows into `src/lib/activationKey.ts` and push to `main`.
+
+### Activate a customer's device
+
+1. The customer sends you the device code from the activation screen (it has a WhatsApp button).
+2. Open the tool, load your private key file, paste the code and press **Make activation key**.
+3. Send them the key (**Copy WhatsApp message**). They paste it and press **Activate**.
+
+Keys only work for the device code they were made for. Reinstalling the app or clearing its data
+creates a new device code, which needs a new key. This deters casual copying of the APK; a
+determined programmer with the source code could still remove the check, so keep the repository
+private.

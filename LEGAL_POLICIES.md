@@ -2,8 +2,8 @@
 
 - **App Name:** My Pharmacy
 - **Developer / Brand:** JustSoft
-- **Platform:** Android APK / Local Web App (and separate Python/Flask/SQLite builds if used)
-- **Database:** 100% offline local storage (`pharmacy.db` SQLite in Flask builds; local device storage in the React/Capacitor Android APK)
+- **Platform:** Android APK / Offline Web App (PWA)
+- **Database:** 100% offline local app storage on the device (Android Auto Backup to Google Drive is disabled)
 - **Target Country:** Ghana
 - **Effective Date:** December 27, 2026
 - **Policy Version:** `2026.1`
@@ -50,7 +50,7 @@
 
 1. **"As Is" & "As Available":** Provided without warranties of any kind (express or implied).
 2. **Not Medical, Tax, or Legal Advice:** Strictly an offline record-keeping tool. Does not check dosages, drug interactions, or prescription validity, and does not replace GRA-approved tax invoicing or qualified legal/accounting advice.
-3. **No Liability for Data Loss:** Not liable for lost/stolen/damaged devices, accidental deletion of app storage or `pharmacy.db`, OS updates, factory resets, malware, power failures, or lack of backups.
+3. **No Liability for Data Loss:** Not liable for lost/stolen/damaged devices, accidental deletion or clearing of app storage, OS updates, factory resets, malware, power failures, or lack of backups.
 4. **User Verification Duty:** You must independently verify physical stock counts, batches, expiry dates, wholesale/retail prices, discounts, profit calculations, credit balances, cash counts, and receipts.
 5. **Ghana Regulatory Compliance:** You are responsible for complying with the **Pharmacy Council**, **Food and Drugs Authority (FDA)**, **Ghana Revenue Authority (GRA)**, and **Data Protection Commission (Act 843)**.
 6. **Indemnification:** You agree to indemnify and hold JustSoft harmless from claims, fines, patient disputes, or damages arising from dispensing errors, expired/unapproved/counterfeit goods, regulatory breaches, or improper handling of customer personal data.

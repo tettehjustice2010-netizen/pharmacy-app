@@ -351,6 +351,8 @@ interface LegacySale {
 }
 
 const STORAGE_KEY = 'pharmacy_manager_store_v1';
+/** Window event fired when saving to device storage fails or recovers. */
+export const STORAGE_ERROR_EVENT = 'my-pharmacy-storage-error';
 
 const MONTHS_SHORT = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
@@ -965,18 +967,43 @@ export class PharmacyStore {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) return defaultState();
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      return normalizeState(parsed);
+      try {
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        return normalizeState(parsed);
+      } catch {
+        // Never silently overwrite unreadable records: keep a copy so they can be recovered.
+        try {
+          window.localStorage.setItem(`${STORAGE_KEY}_corrupt_${Date.now()}`, raw);
+        } catch {
+          /* storage full — nothing more we can do here */
+        }
+        return defaultState();
+      }
     } catch {
       return defaultState();
     }
   }
 
+  /** True when the most recent save to device storage failed (e.g. storage full). */
+  lastSaveFailed = false;
+
   private persist(): void {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
-    } catch {
-      // Ignore storage quota or private-mode failures.
+      if (this.lastSaveFailed) {
+        this.lastSaveFailed = false;
+        window.dispatchEvent(new CustomEvent(STORAGE_ERROR_EVENT, { detail: { failed: false } }));
+      }
+    } catch (err) {
+      // Storage full or blocked: tell the UI so the user can back up before records are lost.
+      this.lastSaveFailed = true;
+      try {
+        window.dispatchEvent(
+          new CustomEvent(STORAGE_ERROR_EVENT, { detail: { failed: true, message: String(err) } })
+        );
+      } catch {
+        /* no window events available (tests) */
+      }
     }
   }
 
@@ -2634,14 +2661,14 @@ export class PharmacyStore {
   loadSampleData(): void {
     const today = todayIso();
     const samples = [
-      { name: 'Paracetamol 500mg', barcode: '890123400001', category: 'Analgesic', manufacturer: 'Ernest Chemists', supplier: 'Ernest Wholesale', batch: 'PC2401', days: 420, qty: 120, reorder: 25, cost: 0.3, price: 0.5 },
-      { name: 'Amoxicillin 500mg', barcode: '890123400002', category: 'Antibiotic', manufacturer: 'Kinapharma', supplier: 'Kinapharma Direct', batch: 'AM8812', days: 300, qty: 8, reorder: 15, cost: 1.4, price: 2.2 },
-      { name: 'Artemether/Lumefantrine', barcode: '890123400003', category: 'Antimalarial', manufacturer: 'Danadams', supplier: 'Accra Meds Supply', batch: 'AL0931', days: 45, qty: 36, reorder: 10, cost: 18.0, price: 25.0 },
-      { name: 'Amlodipine 5mg', barcode: '890123400004', category: 'Antihypertensive', manufacturer: 'Tobinco', supplier: 'Tobinco Dist.', batch: 'AD5520', days: 540, qty: 60, reorder: 12, cost: 1.15, price: 1.8 },
-      { name: 'Metformin 500mg', barcode: '890123400005', category: 'Antidiabetic', manufacturer: 'Letap Pharmaceuticals', supplier: 'Letap Depot', batch: 'MF1207', days: -5, qty: 40, reorder: 10, cost: 0.75, price: 1.2 },
-      { name: 'Vitamin C 1000mg', barcode: '890123400006', category: 'Vitamin / Supplement', manufacturer: 'M&G Pharmaceuticals', supplier: 'Ernest Wholesale', batch: 'VC3304', days: 700, qty: 95, reorder: 20, cost: 0.55, price: 0.9 },
-      { name: 'Cough syrup 100ml', barcode: '890123400007', category: 'Cough & Cold', manufacturer: 'Ayrton Drug', supplier: 'Ayrton Direct', batch: 'CS7701', days: 210, qty: 4, reorder: 10, cost: 13.0, price: 18.5 },
-      { name: 'ORS sachets', barcode: '890123400008', category: 'Gastrointestinal', manufacturer: 'Ernest Chemists', supplier: 'Ernest Wholesale', batch: 'OR6605', days: 365, qty: 150, reorder: 30, cost: 0.95, price: 1.5 },
+      { name: 'Paracetamol 500mg', barcode: '200000000001', category: 'Analgesic', manufacturer: 'Sample Pharma A', supplier: 'Demo Wholesale 1', batch: 'PC2401', days: 420, qty: 120, reorder: 25, cost: 0.3, price: 0.5 },
+      { name: 'Amoxicillin 500mg', barcode: '200000000002', category: 'Antibiotic', manufacturer: 'Sample Pharma B', supplier: 'Demo Wholesale 2', batch: 'AM8812', days: 300, qty: 8, reorder: 15, cost: 1.4, price: 2.2 },
+      { name: 'Artemether/Lumefantrine', barcode: '200000000003', category: 'Antimalarial', manufacturer: 'Sample Pharma C', supplier: 'Demo Wholesale 3', batch: 'AL0931', days: 45, qty: 36, reorder: 10, cost: 18.0, price: 25.0 },
+      { name: 'Amlodipine 5mg', barcode: '200000000004', category: 'Antihypertensive', manufacturer: 'Sample Pharma D', supplier: 'Demo Wholesale 4', batch: 'AD5520', days: 540, qty: 60, reorder: 12, cost: 1.15, price: 1.8 },
+      { name: 'Metformin 500mg', barcode: '200000000005', category: 'Antidiabetic', manufacturer: 'Sample Pharma E', supplier: 'Demo Wholesale 5', batch: 'MF1207', days: -5, qty: 40, reorder: 10, cost: 0.75, price: 1.2 },
+      { name: 'Vitamin C 1000mg', barcode: '200000000006', category: 'Vitamin / Supplement', manufacturer: 'Sample Pharma F', supplier: 'Demo Wholesale 1', batch: 'VC3304', days: 700, qty: 95, reorder: 20, cost: 0.55, price: 0.9 },
+      { name: 'Cough syrup 100ml', barcode: '200000000007', category: 'Cough & Cold', manufacturer: 'Sample Pharma G', supplier: 'Demo Wholesale 6', batch: 'CS7701', days: 210, qty: 4, reorder: 10, cost: 13.0, price: 18.5 },
+      { name: 'ORS sachets', barcode: '200000000008', category: 'Gastrointestinal', manufacturer: 'Sample Pharma A', supplier: 'Demo Wholesale 1', batch: 'OR6605', days: 365, qty: 150, reorder: 30, cost: 0.95, price: 1.5 },
     ];
     for (const s of samples) {
       const id = this.add({

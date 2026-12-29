@@ -57,6 +57,25 @@ creates a new device code, which needs a new key. This deters casual copying of 
 determined programmer with the source code could still remove the check, so keep the repository
 private.
 
+## Release signing (do this once)
+
+Android only lets a phone **update** an app if the new APK is signed with the **same key** as the installed one. Without a saved key, every GitHub build gets a new throwaway debug key, so users must uninstall (and lose their data) to update.
+
+The build workflow signs a proper release APK automatically when these repository secrets exist (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+| --- | --- |
+| `MY_PHARMACY_KEYSTORE_BASE64` | the keystore file, base64-encoded |
+| `MY_PHARMACY_KEYSTORE_PASSWORD` | keystore password |
+| `MY_PHARMACY_KEY_ALIAS` | key alias |
+| `MY_PHARMACY_KEY_PASSWORD` | key password |
+
+Keep an offline copy of the keystore and passwords. If they are lost you can never ship an update to existing installs.
+
+## Third-party notices
+
+`public/third-party-notices.txt` holds the license texts of the open-source packages shipped in the app. Regenerate it after changing dependencies: `node tools/generate-third-party-notices.mjs`.
+
 ## License
 
 Copyright (c) 2026 JustSoft. All rights reserved. This is proprietary software; see [LICENSE](LICENSE).

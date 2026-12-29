@@ -56,3 +56,7 @@ Keys only work for the device code they were made for. Reinstalling the app or c
 creates a new device code, which needs a new key. This deters casual copying of the APK; a
 determined programmer with the source code could still remove the check, so keep the repository
 private.
+
+## License
+
+Copyright (c) 2026 JustSoft. All rights reserved. This is proprietary software; see [LICENSE](LICENSE).

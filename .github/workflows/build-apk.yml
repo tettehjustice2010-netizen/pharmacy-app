@@ -79,16 +79,29 @@ jobs:
           npx cap sync android
           printf 'sdk.dir=%s\n' "$ANDROID_HOME" > android/local.properties
 
-      - name: Build debug APK
+      - name: Build APK (signed release when the signing key is set up)
         working-directory: android
+        env:
+          KEYSTORE_B64: ${{ secrets.MY_PHARMACY_KEYSTORE_BASE64 }}
+          MY_PHARMACY_KEYSTORE_PASSWORD: ${{ secrets.MY_PHARMACY_KEYSTORE_PASSWORD }}
+          MY_PHARMACY_KEY_ALIAS: ${{ secrets.MY_PHARMACY_KEY_ALIAS }}
+          MY_PHARMACY_KEY_PASSWORD: ${{ secrets.MY_PHARMACY_KEY_PASSWORD }}
         run: |
           set -e
           java -version
           gradle --version
-          gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Package versioned APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk "${{ steps.meta.outputs.apk }}"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export MY_PHARMACY_KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
+            gradle assembleRelease --no-daemon --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/${{ steps.meta.outputs.apk }}"
+            rm -f "$RUNNER_TEMP/release.keystore"
+            echo "Built a signed, non-debuggable release APK."
+          else
+            echo "::warning::No signing key secrets found - building a DEBUG APK. Debug builds are signed with a throwaway key, so phones cannot update them in place. See README 'Release signing'."
+            gradle assembleDebug --no-daemon --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/${{ steps.meta.outputs.apk }}"
+          fi
 
       - name: Upload downloadable APK artifact
         uses: actions/upload-artifact@v4

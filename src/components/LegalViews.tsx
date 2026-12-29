@@ -31,7 +31,6 @@ export const LEGAL_META = {
   appName: 'My Pharmacy',
   brand: 'JustSoft',
   country: 'Ghana',
-  databaseFile: 'pharmacy.db',
   effectiveDate: 'December 27, 2026',
   legalVersion: LEGAL_VERSION,
   supportEmail: 'tettehjustice2010@gmail.com',
@@ -119,7 +118,7 @@ export const LEGAL_DOCS: PolicyDoc[] = [
       {
         heading: '2. 100% Offline Local Data Storage',
         body: [
-          `The App operates entirely offline. All business and customer records — including medicines, FEFO batches, expiry dates, barcodes, purchase orders, supplier costs, stock logs, sales receipts, discounts, profit calculations, operating expenses, customer credit ledgers, and pharmacy settings — are stored exclusively on your own device (in local app storage on web/Android, or in the local SQLite database ${LEGAL_META.databaseFile} if you use a separate Python/Flask installation).`,
+          `The App operates entirely offline. All business and customer records — including medicines, FEFO batches, expiry dates, barcodes, purchase orders, supplier costs, stock logs, sales receipts, discounts, profit calculations, operating expenses, customer credit ledgers, and pharmacy settings — are stored exclusively on your own device (in local app storage on web/Android). Android cloud Auto Backup is turned off for this App, so records are not copied to Google Drive; use the App's own backup export to keep copies.`,
           `${LEGAL_META.brand} does not operate cloud servers, remote databases, or sync services for this App and transmits zero data over the internet.`,
         ],
       },
@@ -272,11 +271,11 @@ export const LEGAL_DOCS: PolicyDoc[] = [
       {
         heading: '3. No Liability for Data Loss',
         body: [
-          `${LEGAL_META.brand} is not liable for any loss, corruption, delay, or unavailability of records (${LEGAL_META.databaseFile} or local app storage) arising from:`,
+          `${LEGAL_META.brand} is not liable for any loss, corruption, delay, or unavailability of records in local app storage arising from:`,
         ],
         bullets: [
           'Lost, stolen, dropped, water-damaged, or defective phones, tablets, or computers.',
-          'Accidental app uninstallation, clearing browser/app storage, or deleting pharmacy.db.',
+          'Accidental app uninstallation or clearing browser/app storage.',
           'Operating system updates, factory resets, malware, ransomware, or unauthorized tampering.',
           'Power outages, dead batteries, interrupted writes, or failure to maintain regular backups.',
         ],
@@ -409,7 +408,7 @@ export const LEGAL_DOCS: PolicyDoc[] = [
       {
         heading: '2. Open-Source Software Acknowledgments',
         body: [
-          'This application incorporates open-source software components provided under their respective licenses (primarily MIT and Apache-2.0):',
+          'This application incorporates open-source software components provided under their respective licenses (MIT, ISC, BSD, 0BSD and Apache-2.0). Their copyright notices and full license texts are included with the App in the file third-party-notices.txt (open it at <app address>/third-party-notices.txt, or in the public/ folder of the source repository):',
         ],
         bullets: [
           'React & React DOM (MIT License) — user interface rendering',
@@ -418,6 +417,8 @@ export const LEGAL_DOCS: PolicyDoc[] = [
           'Lucide Icons (ISC License) — interface icons',
           'Recharts (MIT License) — revenue and profit trend charts',
           'Capacitor Android Runtime (MIT License) — native Android APK packaging',
+          'AndroidX libraries by Google (Apache License 2.0) — Android app compatibility and splash screen',
+          'Workbox by Google (MIT License) — offline caching inside the service worker',
         ],
       },
       {

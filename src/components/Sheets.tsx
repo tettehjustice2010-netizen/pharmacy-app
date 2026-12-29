@@ -405,14 +405,14 @@ export function MedicineFormSheet({
           <Field
             value={manufacturer}
             onChange={setManufacturer}
-            placeholder="e.g. Ernest Chemists"
+            placeholder="e.g. manufacturer name"
           />
         </Labeled>
         <Labeled label="Supplier">
           <Field
             value={supplier}
             onChange={setSupplier}
-            placeholder="e.g. Ernest Wholesale"
+            placeholder="e.g. supplier name"
           />
         </Labeled>
       </div>

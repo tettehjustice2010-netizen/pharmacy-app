@@ -16,8 +16,24 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Release signing comes from CI secrets (never commit the keystore). Without them, release builds stay unsigned.
+    def releaseStore = System.getenv("MY_PHARMACY_KEYSTORE_FILE")
+    signingConfigs {
+        if (releaseStore) {
+            release {
+                storeFile file(releaseStore)
+                storePassword System.getenv("MY_PHARMACY_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("MY_PHARMACY_KEY_ALIAS")
+                keyPassword System.getenv("MY_PHARMACY_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         release {
+            if (releaseStore) {
+                signingConfig signingConfigs.release
+            }
+            debuggable false
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

@@ -86,6 +86,7 @@ import {
   type Receipt,
   type ReportPeriod,
   type StockLogType,
+  STORAGE_ERROR_EVENT,
 } from './lib/pharmacyStore';
 
 type Tab = 'home' | 'stock' | 'sales' | 'settings';
@@ -126,6 +127,12 @@ export default function App() {
 
   const [revision, setRevision] = useState(0);
   const [tab, setTab] = useState<Tab>('home');
+  const [saveFailed, setSaveFailed] = useState<boolean>(() => store.lastSaveFailed);
+  useEffect(() => {
+    const onStorage = (e: Event) => setSaveFailed(Boolean((e as CustomEvent).detail?.failed));
+    window.addEventListener(STORAGE_ERROR_EVENT, onStorage);
+    return () => window.removeEventListener(STORAGE_ERROR_EVENT, onStorage);
+  }, []);
   const [stockView, setStockView] = useState<StockSubView>('medicines');
   const [salesView, setSalesView] = useState<SalesSubView>('receipts');
   const [inventoryFilter, setInventoryFilter] = useState<InventoryFilter>('all');
@@ -1840,6 +1847,24 @@ export default function App() {
 
   return (
     <>
+      {saveFailed && (
+        <div
+          role="alert"
+          className="fixed top-0 inset-x-0 z-[100] bg-danger text-white px-4 py-2.5 flex items-center justify-between gap-3 flex-wrap shadow-lg"
+        >
+          <div className="flex items-center gap-2 min-w-0 text-[13px] font-semibold">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            Changes are NOT being saved — device storage is full or blocked. Back up now, then free up space.
+          </div>
+          <button
+            type="button"
+            onClick={handleQuickBackup}
+            className="h-8 px-3 rounded-lg bg-white text-danger text-[13px] font-bold shrink-0"
+          >
+            Back up now
+          </button>
+        </div>
+      )}
       <div className="h-full w-full flex bg-bg overflow-hidden">
         {/* Desktop sidebar navigation */}
         <aside className="hidden lg:flex w-[252px] shrink-0 flex-col bg-surface border-r border-line">
